@@ -9,6 +9,9 @@ The Play Store build is a product flavour of the same app, not a separate codeba
 3. Increase `versionCode`, confirm the release notes, and review new permissions and SDKs.
 4. Run the Play tests, lint, release build, and merged-manifest policy checks.
 5. Run `./scripts/build-signed-play-release.sh` to produce and verify the signed APK and App Bundle.
+   It reads the same local signing settings as `scripts/build-signed-release.sh` (see
+   `docs/RELEASING.md`) and copies the artifacts to `app/release/play/`, or to
+   `HILIGHT_PLAY_OUTPUT_DIR` when set.
 6. Test the bundle through Play Console's internal testing track before production rollout.
 7. Commit and push the Play preparation to `codex/play-store` with the verification evidence.
 

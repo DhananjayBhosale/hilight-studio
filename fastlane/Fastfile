@@ -11,8 +11,11 @@ def play_credentials
   explicit = ENV["HILIGHT_PLAY_JSON_KEY"].to_s
   return File.expand_path(explicit, PROJECT_ROOT) unless explicit.empty?
 
-  adc = File.expand_path("~/.config/fastlane-stores/google-adc.json")
-  UI.user_error!("Configure HILIGHT_PLAY_JSON_KEY or shared store authentication.") unless File.file?(adc)
+  adc = ENV["GOOGLE_APPLICATION_CREDENTIALS"].to_s
+  adc = File.expand_path(adc) unless adc.empty?
+  unless !adc.empty? && File.file?(adc)
+    UI.user_error!("Set HILIGHT_PLAY_JSON_KEY or GOOGLE_APPLICATION_CREDENTIALS to a Google Play credentials file.")
+  end
   ENV["GOOGLE_APPLICATION_CREDENTIALS"] = adc
   nil
 end

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Builds and verifies the signed Play APK and uploadable Android App Bundle.
+# Signing settings come from the environment or from the git-ignored scripts/signing.local.env
+# (copy scripts/signing.local.env.example). Passwords come from the environment or macOS Keychain
+# and exist only in this short-lived, no-daemon build.
 set -euo pipefail
 umask 077
 
@@ -12,11 +15,7 @@ else
   ROOT="$SCRIPT_ROOT"
 fi
 
-KEYSTORE="${HILIGHT_STORE_FILE:-$HOME/Library/Application Support/HiLight Studio/signing/hilight-studio-release.jks}"
-KEY_ALIAS="${HILIGHT_KEY_ALIAS:-hilight-studio}"
-EXPECTED_CERT="15c1a4b5af54c3833e8d94582bddd985631cd007ca3f86d314d4be0bd5d9d9de"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
-OUTPUT_ROOT="${HILIGHT_PLAY_OUTPUT_DIR:-$HOME/Library/Application Support/HiLight Studio/releases/play}"
 DEVICE=""
 
 usage() {
@@ -42,12 +41,28 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+SIGNING_CONFIG="${HILIGHT_SIGNING_CONFIG:-$ROOT/scripts/signing.local.env}"
+if [ -f "$SIGNING_CONFIG" ]; then
+  # shellcheck source=/dev/null
+  . "$SIGNING_CONFIG"
+fi
+MISSING=""
+for NAME in HILIGHT_STORE_FILE HILIGHT_KEY_ALIAS HILIGHT_EXPECTED_CERT; do
+  [ -n "${!NAME:-}" ] || MISSING="$MISSING $NAME"
+done
+if [ -n "$MISSING" ]; then
+  echo "missing signing settings:$MISSING" >&2
+  echo "Set them in the environment or in $SIGNING_CONFIG (see scripts/signing.local.env.example)." >&2
+  exit 1
+fi
+KEYSTORE="$HILIGHT_STORE_FILE"
+KEY_ALIAS="$HILIGHT_KEY_ALIAS"
+EXPECTED_CERT="$(printf '%s' "$HILIGHT_EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+OUTPUT_ROOT="${HILIGHT_PLAY_OUTPUT_DIR:-$ROOT/app/release/play}"
+
 [ -f "$KEYSTORE" ] || { echo "missing release keystore: $KEYSTORE" >&2; exit 1; }
 [ -x "$ROOT/gradlew" ] || { echo "missing Gradle wrapper" >&2; exit 1; }
 [ -d "$SDK" ] || { echo "missing Android SDK: $SDK" >&2; exit 1; }
-
-STORE_ACCOUNT="KEY_STORE_PASSWORD__${KEYSTORE}"
-KEY_ACCOUNT="KEY_PASSWORD__${KEYSTORE}__${KEY_ALIAS}"
 
 cleanup() {
   unset STORE_PASSWORD KEY_PASSWORD
@@ -60,9 +75,14 @@ if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
   [ "$(uname -s)" = "Darwin" ] \
     || { echo "signing passwords are missing and macOS Keychain is unavailable" >&2; exit 1; }
   command -v security >/dev/null || { echo "missing macOS security tool" >&2; exit 1; }
-  STORE_PASSWORD="$(security find-generic-password -a "$STORE_ACCOUNT" -w)" \
+  [ -n "${HILIGHT_KEYCHAIN_STORE_ACCOUNT:-}" ] && [ -n "${HILIGHT_KEYCHAIN_KEY_ACCOUNT:-}" ] || {
+    echo "signing passwords are missing: set HILIGHT_STORE_PASSWORD and HILIGHT_KEY_PASSWORD," >&2
+    echo "or HILIGHT_KEYCHAIN_STORE_ACCOUNT and HILIGHT_KEYCHAIN_KEY_ACCOUNT for macOS Keychain" >&2
+    exit 1
+  }
+  STORE_PASSWORD="$(security find-generic-password -a "$HILIGHT_KEYCHAIN_STORE_ACCOUNT" -w)" \
     || { echo "keystore password is not available in macOS Keychain" >&2; exit 1; }
-  KEY_PASSWORD="$(security find-generic-password -a "$KEY_ACCOUNT" -w)" \
+  KEY_PASSWORD="$(security find-generic-password -a "$HILIGHT_KEYCHAIN_KEY_ACCOUNT" -w)" \
     || { echo "key password is not available in macOS Keychain" >&2; exit 1; }
 fi
 

@@ -86,13 +86,8 @@ itself exclude unsupported API 37 phones.
 
 ## Release sequence
 
-Reusable closed-test group:
-
-- Group: **Apps Beta Testing DhananjayTech**
-- Address: `apps-beta-testing-dhananjaytech@googlegroups.com`
-- Join page: <https://groups.google.com/g/apps-beta-testing-dhananjaytech>
-- Add this same group to each application's closed-test track. Testers join the group once, then use
-  each application's separate Play opt-in link.
+Add the reusable tester group to the closed-test track. Keep the group's details in the private
+release notes, not in this repository.
 
 1. Enroll in Play App Signing. To preserve updates for users of existing signed builds, supply the
    existing app-signing key rather than accepting an unrelated Google-generated app key.
