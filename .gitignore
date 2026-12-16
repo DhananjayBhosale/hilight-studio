@@ -13,6 +13,7 @@ helper/build/
 *.jks
 *.keystore
 key.properties
+scripts/signing.local.env
 
 # Local agent tooling is not part of the Android project.
 .agents/

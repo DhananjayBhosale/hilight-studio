@@ -14,19 +14,23 @@ the same application ID and signing identity.
    ./gradlew --no-daemon :app:testDebugUnitTest :app:build :app:lint
    ```
 
-4. On the maintainer Mac, build the optimized APK with the permanent keystore and passwords already
-   saved by Android Studio in macOS Keychain:
+4. On the maintainer machine, build the optimized APK with the permanent keystore:
 
    ```bash
-   hilight-release
+   ./scripts/build-signed-release.sh
    ```
+
+   The script reads the keystore path, key alias, expected certificate SHA-256 and the macOS Keychain
+   account names from the environment or from `scripts/signing.local.env`. That file is git-ignored;
+   copy `scripts/signing.local.env.example` to create it. The script stops and lists any missing
+   setting. Passwords come from `HILIGHT_STORE_PASSWORD` and `HILIGHT_KEY_PASSWORD` or from macOS
+   Keychain, never from the file.
 
    The script retrieves both passwords without printing them, passes them only to a no-daemon Gradle
    process, rejects an unsigned or differently signed APK, and copies the verified artifact to
-   `~/Library/Application Support/HiLight Studio/releases/v<version>/`. To install the verified APK
-   after building, add `--device <serial>`; installation then uses Android CLI delta deployment.
-   Run the command from the HiLight checkout being released. The repository copy remains available
-   as `./scripts/build-signed-release.sh` if the global helper is not installed.
+   `app/release/v<version>/` (git-ignored), or to `HILIGHT_RELEASE_OUTPUT_DIR/v<version>/` when set.
+   To install the verified APK after building, add `--device <serial>`; installation then uses
+   Android CLI delta deployment. Run the command from the HiLight checkout being released.
 
    A different machine can still provide an ignored `key.properties` file or the
    `HILIGHT_STORE_FILE`, `HILIGHT_STORE_PASSWORD`, `HILIGHT_KEY_ALIAS`, and

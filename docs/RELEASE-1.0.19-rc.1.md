@@ -16,7 +16,7 @@ Verification reported by 💡 App on 2026-11-16 (all 1.0.19 work), uncommitted t
 
 Phone check by 🚀 Release, 2026-11-16, Pixel 11 Pro XL, Android 17, Shizuku 13.6.0, no root, debug builds: pass for Not connected on a fresh install, Shizuku connect, no crash when shizuku_server is stopped, Restart app reconnects, Rainbow test with the switch on, charging blink every 15 s with Color follows battery level (after notification access), Play prices load, pop-up B after a simulated update 20 to 21 with animated LEDs, rotation keeps it, Maybe later records the version and it does not return, no pop-up on a fresh install. Landscape cut-off fixed by 💡 App and rechecked at 15:46. Not seen: LED colours on the back, root, a real purchase.
 
-Signed builds, 2026-11-16 (scripts/build-signed-release.sh and the Play worktree's scripts/build-signed-play-release.sh), certificate SHA-256 15c1a4b5af54c3833e8d94582bddd985631cd007ca3f86d314d4be0bd5d9d9de, both APKs pass the 16 KB zip alignment check (zipalign -c -P 16):
+Signed builds, 2026-11-16 (scripts/build-signed-release.sh and the Play worktree's scripts/build-signed-play-release.sh), both signed with the permanent release certificate, both APKs pass the 16 KB zip alignment check (zipalign -c -P 16):
 - GitHub APK `HiLight-Studio-v1.0.19-rc.1-experimental-signed-20261116T101954Z.apk`, SHA-256 59655283d914421c0a0eabd771b57b90746cd314390b1e6f77dec6bfa06dfa5d.
 - Play APK `Highlight-Studio-v1.0.19-rc.1-play-signed-20261116T101751Z.apk`, SHA-256 7c9e1528d83996b262b5b3729d8b55c8a699b5f393dbe631dd80b0aeae93c141.
 - Play upload bundle `Highlight-Studio-v1.0.19-rc.1-play-upload-20261116T101751Z.aab`, SHA-256 813217b487512e2848dd05f67ef533c360737fe684be0375de0ce386b51d8770.
