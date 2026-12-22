@@ -11,7 +11,7 @@
 -->
 <resources>
 
-    <!-- Compact project attribution at the top of Settings. -->
+    <!-- Compact project attribution at the bottom of Setup. -->
     <!-- "Made with passion and care by Dhananjay Tech" -->
     <string name="setup_attribution">Dhananjay Tech が情熱と心を込めて作りました</string>
     <!-- "Opens Dhananjay Tech on X" -->
@@ -22,17 +22,16 @@
     <string name="setup_category_connection">接続と権限</string>
     <string name="setup_category_lighting">点灯する条件</string>
     <string name="setup_category_troubleshooting">テストと診断</string>
-    <string name="setup_category_app">アプリ</string>
+    <string name="setup_category_app">アプリの設定</string>
     <string name="setup_category_connected">準備完了</string>
     <string name="setup_category_needs_attention">要確認</string>
     <string name="setup_category_expanded">展開</string>
     <string name="setup_category_collapsed">折りたたみ</string>
     <string name="setup_auto_off_title">自動オフ</string>
-    <!-- "The always-on look switches itself off after this. App rules still work." -->
-    <string name="setup_auto_off_body">常時点灯がオフになってもアプリ別ルールは動作します。</string>
-    <!-- "Hardware protection is always on: brightness eases down after 10s of unbroken light, and the
-         array rests if it has been lit for more than half of the last 10 minutes." -->
-    <string name="setup_auto_off_protection">10 秒点灯すると明るさが下がり、10 分のうち半分以上点灯すると LED アレイが休止します。</string>
+    <!-- "App rules still work after the main style turns off." -->
+    <string name="setup_auto_off_body">基本スタイルが消灯しても、アプリ別ルールは動作します。</string>
+    <!-- "Brightness eases down after 10 s of light, and the lights rest if lit for over half of 10 minutes." -->
+    <string name="setup_auto_off_protection">10 秒点灯すると明るさが下がり、10 分のうち半分以上点灯すると LED が休止します。</string>
     <!-- "Stay on for" -->
     <string name="setup_stay_on_for">点灯時間</string>
 
@@ -55,11 +54,11 @@
     <string name="setup_glow_conditions_title">HiLight が点灯できる条件</string>
     <!-- "When HiLight should pause" -->
     <string name="setup_pause_conditions_title">HiLight を一時停止する条件</string>
-    <!-- "Only while the screen is off" -->
-    <string name="setup_screen_off_only">画面消灯時のみ</string>
+    <!-- "Main style only while the screen is off" -->
+    <string name="setup_screen_off_only">基本スタイルは画面消灯時のみ</string>
     <!-- "Only while the phone is face down" -->
     <string name="setup_face_down_only">端末を伏せたときのみ</string>
-    <!-- "From %1$s" — %1$s is a 24-hour clock time -->
+    <!-- "From %1$s" — %1$s is a time of day in the phone's 12- or 24-hour format -->
     <string name="setup_quiet_from">開始 %1$s</string>
     <!-- "Until %1$s" -->
     <string name="setup_quiet_until">終了 %1$s</string>
@@ -67,8 +66,8 @@
     <string name="setup_quiet_dim">消灯せずに暗くする</string>
     <!-- "Dim to" -->
     <string name="setup_dim_to">明るさ</string>
-    <!-- "Respect Do Not Disturb" -->
-    <string name="setup_respect_dnd">サイレントモードに従う</string>
+    <!-- "Pause notification lights in Do Not Disturb" -->
+    <string name="setup_respect_dnd">サイレントモード中は通知の点灯を停止</string>
     <!-- "Pause in Battery Saver" -->
     <string name="setup_pause_saver">バッテリーセーバー中は停止</string>
     <!-- "Pause on low battery" -->
@@ -76,18 +75,14 @@
     <!-- "Pause below" -->
     <string name="setup_pause_below">停止する残量</string>
     <!-- "Ignored while charging. Battery Saver pauses it either way." -->
-    <string name="setup_battery_note">充電中は適用されず、バッテリーセーバー中は常に停止します。</string>
+    <string name="setup_battery_note">充電中は適用されません。</string>
 
     <!-- "%1$d%%" -->
     <string name="setup_percent">%1$d%%</string>
 
-    <!-- Privileged access -->
-    <!-- "Privileged access" -->
-    <string name="setup_privileged_title">特権アクセス</string>
-    <!-- "The renderer needs shell-UID privileges. Choose how it starts." -->
-    <string name="setup_privileged_body">レンダラーの起動方法を選んでください。</string>
-    <!-- "Prefers Shizuku, falls back to ADB." -->
-    <string name="setup_transport_auto_note">Shizuku を優先し、使えない場合は ADB を使います。</string>
+    <!-- Connection method, on both the root card and the selector card -->
+    <!-- "Connection method" -->
+    <string name="setup_privileged_title">接続方法</string>
 
     <!-- The Shizuku card. The pill words describe the connection, so they stay short. -->
     <!-- "connected" -->
@@ -119,16 +114,14 @@
     <string name="shizuku_needs_permission_body">Shizuku は起動中のため、このアプリを許可してください。</string>
     <!-- "Request access" -->
     <string name="shizuku_request_access">許可を求める</string>
-    <!-- "Renderer running in Shizuku's shell-UID process." -->
-    <string name="shizuku_connected_body">レンダラーは Shizuku の shell UID プロセスで動作しています。</string>
     <!-- "Disconnect" -->
     <string name="shizuku_disconnect">切断</string>
     <!-- "service returned a dead binder" — HiLight's own diagnosis, so it is translated -->
     <string name="shizuku_error_dead_binder">サービスが無効なバインダーを返しました</string>
     <!-- "Shizuku is too old; v12 or newer is required" -->
     <string name="shizuku_error_too_old">Shizuku のバージョンが古すぎます。v12 以降が必要です</string>
-    <!-- "The renderer did not match this app. Restart Shizuku and try again." -->
-    <string name="shizuku_error_renderer_incompatible">レンダラーがこのアプリと一致しないため、Shizuku を再起動してください。</string>
+    <!-- "The connection didn't match this app, so restart Shizuku." -->
+    <string name="shizuku_error_renderer_incompatible">接続がこのアプリと一致しないため、Shizuku を再起動してください。</string>
     <string name="shizuku_error_not_attached">Shizuku が HiLight を受け付けなかったため、アプリを再起動してください。</string>
     <!-- "Could not reach Shizuku." -->
     <string name="shizuku_unreachable">Shizuku に接続できませんでした。</string>
@@ -183,7 +176,9 @@
     <string name="setup_chats_none">記憶されたチャットはまだありません。</string>
     <!-- "%1$d chat names remembered on this device, so per-contact rules need no typing. Existing
          rules keep working if you clear them." -->
-    <string name="setup_chats_remembered">この端末に %1$d 件のチャットを記憶しています。</string>
+    <plurals name="setup_chats_remembered">
+        <item quantity="other">この端末に %1$d 件のチャットを記憶しています。</item>
+    </plurals>
     <!-- "Forget remembered chats" -->
     <string name="setup_forget_chats_button">記憶したチャットを削除</string>
     <!-- "Forget remembered chats?" -->
@@ -209,16 +204,20 @@
     <!-- Appearance -->
     <!-- "Appearance" -->
     <string name="setup_appearance_title">外観</string>
-    <!-- "Wallpaper colours" -->
-    <string name="setup_wallpaper_colours">壁紙の色</string>
+    <!-- "Match app colours to wallpaper" -->
+    <string name="setup_wallpaper_colours">アプリの配色を壁紙に合わせる</string>
+
+    <!-- Quick Settings tile. Android shows its own yes/no box. -->
+    <!-- "Add Quick Settings tile" -->
+    <string name="setup_add_tile">クイック設定にタイルを追加</string>
+    <!-- "Tile already added" -->
+    <string name="setup_tile_already_added">タイルは追加済みです</string>
 
     <!-- Manual GitHub update check -->
     <!-- "Updates" -->
     <string name="setup_updates_title">アップデート</string>
     <!-- "Installed %1$s" -->
     <string name="setup_updates_installed">インストール済み %1$s</string>
-    <!-- "Check GitHub for a newer experimental release." -->
-    <string name="setup_updates_body">GitHub で新しい試験版リリースを確認します。</string>
     <!-- "Check for updates" -->
     <string name="setup_updates_check">アップデートを確認</string>
     <!-- "Checking GitHub…" -->
@@ -237,10 +236,10 @@
     <string name="setup_updates_failed">アップデートを確認できませんでした。</string>
 
     <!-- The self test. The channel name is also seen in the system's notification settings. -->
-    <!-- "End-to-end test" -->
-    <string name="setup_test_title">通し動作テスト</string>
-    <!-- "Posts a notification from this app. Add a rule for HiLight Studio first." -->
-    <string name="setup_test_body">先に HiLight Studio のルールを追加してください。</string>
+    <!-- "Test a notification" -->
+    <string name="setup_test_title">通知をテスト</string>
+    <!-- "Add a rule for HiLight Studio or Any app first." -->
+    <string name="setup_test_needs_rule">先に HiLight Studio または「すべてのアプリ」のルールを追加してください。</string>
     <!-- "Post test notification" -->
     <string name="setup_test_button">テスト通知を送信</string>
     <!-- "Post in 5 seconds" -->
@@ -258,18 +257,17 @@
 
     <!-- Privacy-safe renderer evidence for stuck-LED reports. -->
     <string name="setup_led_diagnostics_title">LED 診断</string>
-    <string name="setup_led_diagnostics_body">不具合報告用にレンダラー情報をコピーし、通知、アカウント、端末 ID は含みません。</string>
+    <string name="setup_led_diagnostics_body">不具合報告用に接続情報をコピーし、通知、アカウント、端末 ID は含みません。</string>
     <string name="setup_led_diagnostics_copy">LED 診断をコピー</string>
     <string name="setup_led_diagnostics_copied">LED 診断をコピーしました</string>
-    <!-- "Retry LED cleanup" -->
-    <string name="setup_led_cleanup_retry">LED クリーンアップを再試行</string>
-    <!-- "Cleanup retry in progress…" -->
-    <string name="setup_led_cleanup_retry_pending">クリーンアップを再試行中…</string>
-    <!-- "Sends three black-only cleanup passes. It does not flash colors or confirm that the
-         physical LED switched off. Available only while HiLight is off and the renderer is idle." -->
-    <string name="setup_led_cleanup_retry_body">HiLight がオフのときに黒のみの消去を 3 回送ります。</string>
-    <!-- "Reconnect Shizuku, restart the ADB helper, or start the root renderer to enable cleanup." -->
-    <string name="setup_led_cleanup_renderer_unavailable">クリーンアップを有効にするには、Shizuku に再接続するか、ADB ヘルパーを再起動するか、root レンダラーを起動してください。</string>
+    <!-- "Turn off stuck lights" -->
+    <string name="setup_led_cleanup_retry">消えない LED を消灯</string>
+    <!-- "Turning off…" -->
+    <string name="setup_led_cleanup_retry_pending">消灯中…</string>
+    <!-- "Use this if a light stays on after you turn HiLight off." -->
+    <string name="setup_led_cleanup_retry_body">HiLight をオフにしても LED が消えないときに使います。</string>
+    <!-- "To turn off stuck lights, reconnect Shizuku, restart the ADB helper, or start root." -->
+    <string name="setup_led_cleanup_renderer_unavailable">消えない LED を消灯するには、Shizuku に再接続するか、ADB ヘルパーを再起動するか、root を起動してください。</string>
 
     <!-- Session priority -->
     <!-- "Session priority" -->
@@ -279,15 +277,18 @@
     <!-- "Priority" -->
     <string name="setup_priority_label">優先度</string>
 
-    <string name="setup_root_title">権限付きアクセス</string>
     <string name="setup_root_available">Root 利用可能</string>
     <string name="setup_root_active">Root 動作中</string>
     <string name="setup_root_available_body">HiLight をオンにして、root のリクエストを許可してください。</string>
     <string name="setup_root_requesting_body">Root 管理アプリでの許可を待っています。</string>
-    <string name="setup_root_starting_body">Root アクセスで HiLight レンダラーを起動しています。</string>
-    <string name="setup_root_active_body">Root を直接使用しています。</string>
+    <string name="setup_root_starting_body">Root アクセスで HiLight を接続しています。</string>
     <string name="setup_root_error_body">Root を起動できなかったため、再試行するか別の方法を使ってください。</string>
     <string name="setup_root_retry">Root を再試行</string>
 
-    <string name="setup_root_disconnected_body">root は利用できますが、レンダラーに接続されていないため、root を再試行してください。</string>
+    <string name="setup_root_disconnected_body">root は利用できますが、HiLight が接続されていないため、root を再試行してください。</string>
+    <!-- "The lights are blocked until an earlier Shizuku connection is confirmed closed." -->
+    <string name="recovery_blocked_shizuku">以前の Shizuku 接続の終了を確認できるまで LED は使えません。</string>
+    <!-- "The lights are blocked: the connection couldn't release them." -->
+    <string name="recovery_blocked_fatal">接続が LED を解放できなかったため、LED は使えません。</string>
+
 </resources>

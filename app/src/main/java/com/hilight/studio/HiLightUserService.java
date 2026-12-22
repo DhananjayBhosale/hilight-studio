@@ -4,6 +4,7 @@ import com.hilight.core.Engine;
 import com.hilight.core.IHiLightService;
 import com.hilight.core.Log;
 import com.hilight.core.RendererContract;
+import com.hilight.core.StopRequest;
 
 import org.json.JSONObject;
 
@@ -42,6 +43,13 @@ public final class HiLightUserService extends IHiLightService.Stub {
             Log.w("engine start failed: " + t);
         }
         engineReady = ready;
+        // The phone reset stops this process with a request file, not SIGTERM: ART runs no
+        // cleanup on a signal, so a TERM would leave the LEDs latched.
+        StopRequest.Target stopRequest = StopRequest.own();
+        // A reset may ask this process to stop while engine.start() runs; only a request left for
+        // an earlier process with this pid is discarded (review 2 #10).
+        StopRequest.clearIfStale(stopRequest);
+        StopRequest.watch(stopRequest, this::destroy);
     }
 
     @Override
@@ -124,12 +132,21 @@ public final class HiLightUserService extends IHiLightService.Stub {
         if (expectedCmdline != null && helpers.stream().noneMatch(p -> p.pid == expectedPid)) {
             return false;
         }
+        // Ask each helper to clean up and exit. SIGTERM skips that cleanup on ART, so it is only the
+        // fallback for a helper that cannot see the request or has not left after the grace.
+        boolean signalled = false;
         for (ProcessIdentity helper : helpers) {
-            android.os.Process.sendSignal(helper.pid, 15); // cooperative SIGTERM
+            if (!StopRequest.request(helper.pid)) signalIfSameProcess(helper);
         }
 
-        long deadline = android.os.SystemClock.elapsedRealtime() + PROCESS_EXIT_TIMEOUT_MS;
+        long started = android.os.SystemClock.elapsedRealtime();
+        long deadline = started + PROCESS_EXIT_TIMEOUT_MS;
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (!signalled
+                    && android.os.SystemClock.elapsedRealtime() - started >= STOP_REQUEST_GRACE_MS) {
+                signalled = true;
+                for (ProcessIdentity helper : helpers) signalIfSameProcess(helper);
+            }
             boolean anyOriginalHelperAlive = false;
             for (ProcessIdentity helper : helpers) {
                 File processDir = new File("/proc", Integer.toString(helper.pid));
@@ -273,6 +290,18 @@ public final class HiLightUserService extends IHiLightService.Stub {
         return value != null && value.matches("[A-Za-z0-9._:-]{1,96}");
     }
 
+    /**
+     * SIGTERM for {@code helper}, only while its pid still has the same readable identity: the pid
+     * may already belong to someone else, including right after a failed stop request (review 5
+     * #5).
+     */
+    private static void signalIfSameProcess(ProcessIdentity helper) {
+        byte[] current = readCmdline(new File("/proc", Integer.toString(helper.pid)));
+        if (current != null && Arrays.equals(current, helper.cmdline)) {
+            android.os.Process.sendSignal(helper.pid, 15);
+        }
+    }
+
     private static final class ProcessIdentity {
         final int pid;
         final byte[] cmdline;
@@ -284,5 +313,7 @@ public final class HiLightUserService extends IHiLightService.Stub {
     }
 
     private static final long PROCESS_EXIT_TIMEOUT_MS = 6_500L;
+    /** Longer than Engine's bounded four-second stop, shorter than the exit timeout. */
+    private static final long STOP_REQUEST_GRACE_MS = 4_500L;
     private static final int SHELL_UID = 2_000;
 }

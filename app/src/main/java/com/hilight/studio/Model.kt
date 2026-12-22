@@ -53,6 +53,9 @@ enum class Pattern(
     RANDOM("random", R.string.pattern_random, usesSpeed = false),
     CUSTOM("custom", R.string.pattern_custom, usesSpeed = false);
 
+    /** False for the patterns that make their own colours, where a colour control changes nothing. */
+    val usesColor: Boolean get() = this != RAINBOW && this != RANDOM
+
     /** The name to show where a third of a row is all there is. */
     @get:StringRes
     val shortLabelRes: Int get() = narrowLabelRes ?: labelRes
@@ -78,7 +81,7 @@ enum class PrivacyActivity(val key: String, val appOp: String) {
     }
 }
 
-/** The always-on look: what HiLight shows when nothing else is happening. */
+/** The main style: what HiLight shows when nothing else is happening. */
 data class Ambient(
     val pattern: Pattern = Pattern.OFF,
     val color: Int = 0xFF7C4DFF.toInt(),
@@ -95,7 +98,7 @@ data class Ambient(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("mode", pattern.key)
-        put("brightness", brightness.toDouble())
+        put("brightness", brightness.coerceIn(MIN_BRIGHTNESS, 1f).toDouble())
         put("speedMs", speedMs)
         put("spread", rainbowSpread)
         put("randomIntervalMs", randomIntervalMs)
@@ -114,6 +117,13 @@ data class Ambient(
     }
 
     companion object {
+        /**
+         * The lowest always-on brightness, the same as the rule sliders' (NIT-8). Below it a
+         * saturated colour such as #FF1744 scales to so little light that the renderer counts the
+         * frame as dark and shows nothing (4% did; 6% lit). Looks saved lower are lifted to it.
+         */
+        const val MIN_BRIGHTNESS = 0.05f
+
         fun fromJson(o: JSONObject) = Ambient(
             pattern = Pattern.of(o.optString("pattern", "off")),
             color = o.optLong("color", 0xFF7C4DFFL).toInt(),
@@ -121,7 +131,7 @@ data class Ambient(
             perLed = o.optJSONArray("perLed")?.let { a ->
                 (0 until a.length()).map { a.optLong(it).toInt() }
             }?.takeIf { it.size == LED_COUNT } ?: List(LED_COUNT) { 0xFF7C4DFF.toInt() },
-            brightness = o.optDouble("brightness", 0.7).toFloat(),
+            brightness = o.optDouble("brightness", 0.7).toFloat().coerceIn(MIN_BRIGHTNESS, 1f),
             speedMs = o.optInt("speedMs", 2500),
             rainbowSpread = o.optBoolean("rainbowSpread", true),
             randomIntervalMs = o.optInt("randomIntervalMs", 1500),
@@ -202,6 +212,10 @@ data class AppRule(
         (look ?: Ambient(secondColor = colorOverride, randomIntervalMs = 500)).copy(
         pattern = pattern, color = colorOverride, speedMs = speedMs, brightness = brightness,
     )
+
+    /** [effectiveLook] in the colour this rule lights with: a new random one each time if it asks. */
+    internal fun litLook(nextRandomColor: () -> Int): Ambient =
+        effectiveLook(if (randomColor) nextRandomColor() else color)
 
     fun withLook(value: Ambient): AppRule = copy(
         look = value, pattern = value.pattern, color = value.color,
@@ -309,6 +323,18 @@ data class PrivacyRule(
     val id: String get() = "${activity.key}|$pkg"
     val isCatchAll: Boolean get() = pkg == AppRule.ANY_APP
 
+    /** The light this rule plays, for its card and its Test; [toRendererJson] is the real one. */
+    fun effectiveLook(): Ambient = Ambient(
+        pattern = pattern, color = color, secondColor = secondColor,
+        speedMs = speedMs, brightness = brightness,
+    )
+
+    /** Switched to [next]. A chosen colour stays; one still at its default follows the activity. */
+    fun withActivity(next: PrivacyActivity): PrivacyRule = copy(
+        activity = next,
+        color = if (color == default(activity).color) default(next).color else color,
+    )
+
     fun toPrefsJson(): JSONObject = JSONObject().apply {
         put("activity", activity.key)
         put("pkg", pkg)
@@ -411,6 +437,25 @@ data class Preset(val name: String, val ambient: Ambient) {
     }
 }
 
+/** The first numbered name nobody uses, so a preset saved without a name never replaces another. */
+internal fun nextFreePresetName(taken: Collection<String>, nameOf: (Int) -> String): String =
+    generateSequence(1) { it + 1 }.map(nameOf).first { it !in taken }
+
+/**
+ * Adds [incoming] to [saved] without replacing anything: a different look under a used name is kept
+ * beside the saved one as "Evening (2)", and a look already saved under its name is skipped.
+ */
+internal fun mergePresets(saved: List<Preset>, incoming: List<Preset>): List<Preset> {
+    val byName = saved.associateByTo(LinkedHashMap()) { it.name }
+    incoming.forEach { preset ->
+        val name = generateSequence(1) { it + 1 }
+            .map { if (it == 1) preset.name else "${preset.name} ($it)" }
+            .first { candidate -> byName[candidate].let { it == null || it.ambient == preset.ambient } }
+        byName.getOrPut(name) { preset.copy(name = name) }
+    }
+    return byName.values.toList()
+}
+
 /** Why the array is being held dark despite the master switch being on. */
 enum class Suppression(@StringRes val shortRes: Int) {
     QUIET_HOURS(R.string.suppression_quiet_hours),
@@ -426,6 +471,9 @@ object Limits {
     const val BATTERY_DEFAULT_PCT = 10
     const val BATTERY_MIN_PCT = 5
     const val BATTERY_MAX_PCT = 50
+    /** Quiet hours' "Dim to"; lower than this a saturated colour is fully dark. */
+    const val DIM_MIN_PCT = 10
+    const val DIM_MAX_PCT = 40
     const val AMBIENT_DEFAULT_MS = 30_000
     const val AMBIENT_MAX_MS = 300_000          // 5 minutes, behind two warnings
     const val RULE_DEFAULT_MS = 10_000

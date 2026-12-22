@@ -577,6 +577,71 @@ public final class EngineReleaseTest {
     }
 
     @Test
+    public void everyAnimatedPatternTreatsItsDarkFramesAsTransient() throws Exception {
+        for (String mode : new String[]{"breathe", "blink", "pulse", "chase", "comet", "wave",
+                "rainbow", "meter", "strobe", "heartbeat", "bounce", "radar", "converge",
+                "glitch", "random"}) {
+            assertTrue(mode, Engine.isTransientAnimationDark(new JSONObject("{\"mode\":\"" + mode + "\"}")));
+        }
+        for (String mode : new String[]{"off", "solid", "gradient", "unknown"}) {
+            assertFalse(mode, Engine.isTransientAnimationDark(new JSONObject("{\"mode\":\"" + mode + "\"}")));
+        }
+        assertTrue(Engine.isTransientAnimationDark(new JSONObject("{\"mode\":\"custom\",\"rotateMs\":51}")));
+        assertFalse(Engine.isTransientAnimationDark(new JSONObject("{\"mode\":\"custom\",\"rotateMs\":50}")));
+    }
+
+    @Test
+    public void strobeGapAfterARepushedSameLookStaysTransient() throws Exception {
+        Rig rig = new Rig();
+        rig.finishStartupCycle();
+        Engine engine = rig.newEngine();
+        long base = 20_000;
+        String look = "\"ambientTimeoutMs\":300000,\"ambient\":{\"mode\":\"strobe\","
+                + "\"color\":4294967295,\"brightness\":1.0,\"speedMs\":1000}}";
+        engine.setState("{\"enabled\":true,\"arm\":true,\"stateRevision\":61," + look);
+        rig.tick(engine, base, base);
+        assertTrue(rig.lights.isSessionOpen());
+        long cycle = rig.lights.clearCycleId();
+        // The app re-sends the same look in a new document, then the strobe reaches its gap.
+        engine.setState("{\"enabled\":true,\"arm\":true,\"stateRevision\":62," + look);
+        rig.resetObservations();
+        rig.tick(engine, base + 700, base + 700);
+
+        assertFalse(rig.lights.isSessionOpen());
+        assertTrue(rig.io.priorities.isEmpty());
+        assertEquals(cycle, rig.lights.clearCycleId());
+        assertEquals(0, rig.lights.clearAttemptsUsed());
+        assertEquals(0, new JSONObject(engine.status()).getLong("releasedStateRevision"));
+    }
+
+    @Test
+    public void alertOpeningOnADarkFrameDoesNotSpendTerminalCleanup() throws Exception {
+        Rig rig = new Rig();
+        rig.finishStartupCycle();
+        Engine engine = rig.newEngine();
+        long now = 50_000;
+        rig.rendererClock.now = now;
+        engine.setState("{\"enabled\":true,\"arm\":true,\"stateRevision\":71,"
+                + "\"ambient\":{\"mode\":\"solid\",\"color\":4294967295}}");
+        rig.tick(engine, now, now);
+        assertTrue(rig.lights.isSessionOpen());
+        long cycle = rig.lights.clearCycleId();
+
+        // A pulse alert's first frame (t = 0) is the dark start of its attack.
+        engine.setState("{\"enabled\":true,\"arm\":true,\"stateRevision\":72,"
+                + "\"ambient\":{\"mode\":\"solid\",\"color\":4294967295},"
+                + "\"alert\":{\"id\":2,\"durationMs\":5000,\"pattern\":\"pulse\","
+                + "\"color\":4294967295,\"brightness\":1.0,\"speedMs\":1000}}");
+        rig.resetObservations();
+        rig.tick(engine, now, now);
+
+        assertTrue(rig.io.priorities.isEmpty());
+        assertEquals(cycle, rig.lights.clearCycleId());
+        assertEquals(0, rig.lights.clearAttemptsUsed());
+        assertEquals(0, new JSONObject(engine.status()).getLong("releasedStateRevision"));
+    }
+
+    @Test
     public void enabledStateWithoutAmbientCannotPreserveAnOlderVisibleSession()
             throws Exception {
         Rig rig = new Rig();
@@ -620,7 +685,11 @@ public final class EngineReleaseTest {
         engine.setState("{\"enabled\":true,\"arm\":true,\"stateRevision\":92,"
                 + "\"dim\":0.02,\"ambient\":{\"mode\":\"breathe\","
                 + "\"color\":851968,\"brightness\":1.0,\"speedMs\":5000}}");
-        rig.driveToTerminal(engine, now + 2_500);
+        // Its first dark frames count as an animation opening for up to one cycle (N-7).
+        rig.tick(engine, now + 2_500, now + 2_500);
+        assertTrue(rig.io.priorities.isEmpty());
+        long expired = now + 2_500 + Engine.MAX_DARK_START_MS;
+        rig.driveToTerminal(engine, expired);
 
         assertEquals(Arrays.asList(
                 LightsBackend.CLEANUP_PRIORITY,
@@ -634,7 +703,7 @@ public final class EngineReleaseTest {
         assertEquals(92, new JSONObject(engine.status()).getLong("releasedStateRevision"));
 
         rig.resetObservations();
-        rig.tick(engine, now + 5_000, now + 5_000);
+        rig.tick(engine, expired + 5_000, expired + 5_000);
         assertTrue(rig.io.priorities.isEmpty());
         assertTrue(rig.io.firstColors.isEmpty());
     }
@@ -649,6 +718,8 @@ public final class EngineReleaseTest {
                 + "\"color\":851968,\"brightness\":1.0,\"speedMs\":5000}}");
 
         rig.tick(engine, System.currentTimeMillis(), 10_000);
+        assertEquals(0, new JSONObject(engine.status()).getLong("releasedStateRevision"));
+        rig.tick(engine, System.currentTimeMillis(), 10_000 + Engine.MAX_DARK_START_MS);
 
         assertFalse(rig.lights.isSessionOpen());
         assertTrue(rig.lights.isBlackClearTerminal());
@@ -678,7 +749,7 @@ public final class EngineReleaseTest {
         // The alert and ambient belong to the same state generation, but not the same output cfg.
         // Expiry must therefore run terminal recovery instead of inheriting alert trough semantics.
         rig.tick(engine, now + 1_500, now + 1_500);
-        rig.driveToTerminal(engine, now + 1_533);
+        rig.driveToTerminal(engine, now + 1_500 + Engine.MAX_DARK_START_MS);
 
         assertEquals(Arrays.asList(
                 LightsBackend.CLEANUP_PRIORITY,
@@ -814,6 +885,115 @@ public final class EngineReleaseTest {
         assertFalse(new JSONObject(engine.status()).getBoolean("resting"));
         assertTrue(rig.lights.isSessionOpen());
         assertEquals((int) 0xFF00FF00L, rig.io.lastColor());
+    }
+
+    @Test
+    public void releasedIdleRendererParksUntilSomethingChanges() {
+        // Finding 9: a disabled, fully released renderer still ticked every 33 ms.
+        Rig rig = new Rig();
+        rig.finishStartupCycle();
+        Engine engine = rig.newEngine();
+        engine.setState("{\"enabled\":true,\"arm\":true,\"ambientTimeoutMs\":60000,"
+                + "\"ambient\":{\"mode\":\"solid\",\"color\":4278255360}}");
+        rig.tick(engine, 0, 0);
+        assertTrue(rig.lights.isSessionOpen());
+        assertFalse("a lit renderer keeps its frame rate", engine.isIdleParkable());
+
+        engine.setState("{\"enabled\":false}");
+        rig.driveToTerminal(engine, 100);
+        rig.tick(engine, 10_000, 10_000);
+        assertTrue(engine.isIdleParkable());
+
+        // Any new document wakes it and clears the park until a tick decides again.
+        engine.setState("{\"enabled\":false}");
+        assertFalse(engine.isIdleParkable());
+    }
+
+    @Test
+    public void anAlwaysDarkStaticLookParksUntilItsWindowEnds() {
+        // Seen on the Pixel: an "Off" ambient look with the window open redrew a dark frame
+        // 30 times a second.
+        Rig rig = new Rig();
+        rig.finishStartupCycle();
+        Engine engine = rig.newEngine();
+        engine.setState("{\"enabled\":true,\"arm\":true,\"ambientTimeoutMs\":30000,"
+                + "\"ambient\":{\"mode\":\"off\"}}");
+        rig.driveToTerminal(engine, 0);
+        rig.tick(engine, 5_000, 5_000);
+        assertTrue(engine.isIdleParkable());
+        assertFalse(rig.lights.isSessionOpen());
+
+        // An animated look never parks on a dark frame: its next frame may light.
+        engine.setState("{\"enabled\":true,\"arm\":true,\"ambientTimeoutMs\":30000,"
+                + "\"ambient\":{\"mode\":\"blink\",\"speedMs\":1000,\"color\":4278255360}}");
+        rig.tick(engine, 5_600, 5_600);
+        assertFalse(engine.isIdleParkable());
+    }
+
+    @Test
+    public void pendingCleanupNeverParks() {
+        Rig rig = new Rig();
+        Engine engine = rig.newEngine();
+        // The startup cycle is still armed: the loop must keep driving it.
+        engine.setState("{\"enabled\":false}");
+        rig.tick(engine, 0, 0);
+        assertTrue(rig.lights.isBlackClearPending());
+        assertFalse(engine.isIdleParkable());
+    }
+
+    @Test
+    public void parkedRenderLoopWakesForANewState() throws Exception {
+        Rig rig = new Rig();
+        rig.finishStartupCycle();
+        Engine engine = rig.newEngine();
+        engine.start();
+        try {
+            engine.setState("{\"enabled\":false}");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (!engine.isIdleParkable() && System.nanoTime() < deadline) Thread.sleep(5);
+            assertTrue("idle renderer parked", engine.isIdleParkable());
+
+            int opensBefore = rig.io.priorities.size();
+            engine.setState("{\"enabled\":true,\"arm\":true,\"ambientTimeoutMs\":60000,"
+                    + "\"ambient\":{\"mode\":\"solid\",\"color\":4278255360}}");
+            deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+            while (!rig.lights.isSessionOpen() && System.nanoTime() < deadline) Thread.sleep(5);
+            assertTrue("woken well before the fallback", rig.lights.isSessionOpen());
+            assertTrue(rig.io.priorities.size() > opensBefore);
+        } finally {
+            rig.clock.autoAdvanceMs = LightsBackend.CLEANUP_RETRY_MS;
+            engine.stop();
+        }
+    }
+
+    /**
+     * A While-open hold with no main style under it (the app sends the ambient as off and never arms):
+     * when the renderer caps the hold it goes dark, even after a second push mid-hold.
+     */
+    @Test
+    public void holdWithNoMainStyleGoesDarkAtItsCap() throws Exception {
+        Rig rig = new Rig();
+        rig.finishStartupCycle();
+        Engine engine = rig.newEngine();
+        String offAmbient = "\"ambient\":{\"mode\":\"off\",\"color\":4278190335},";
+        String hold = "\"alert\":{\"id\":7,\"durationMs\":0,\"source\":\"foreground\","
+                + "\"pattern\":\"solid\",\"color\":4294901760}}";
+        long t0 = 50_000;
+        rig.rendererClock.now = t0;
+        engine.setState("{\"enabled\":true,\"arm\":false,\"ambientTimeoutMs\":30000," + offAmbient + hold);
+        rig.tick(engine, t0, t0);
+        assertEquals((int) 0xFFFF0000L, rig.io.lastColor());
+
+        // 20 s in, the look changes: the app re-pushes, still unarmed and with the ambient off
+        rig.rendererClock.now = t0 + 20_000;
+        engine.setState("{\"enabled\":true,\"arm\":false,\"ambientTimeoutMs\":30000," + offAmbient + hold);
+        rig.tick(engine, t0 + 20_000, t0 + 20_000);
+
+        rig.tick(engine, t0 + 30_001, t0 + 30_001);              // the renderer caps the hold
+        rig.tick(engine, t0 + 45_000, t0 + 45_000);
+        assertTrue("nothing lit after the cap",
+                !rig.lights.isSessionOpen() || (rig.io.lastColor() & 0x00FFFFFF) == 0);
+        assertEquals("the blue always-on look never showed", 0, rig.io.lastColor() & 0x000000FF);
     }
 
     private static final class Rig {

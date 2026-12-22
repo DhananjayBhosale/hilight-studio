@@ -142,4 +142,16 @@ public final class OutputGateTest {
         assertTrue(gate.renewAlert(4_000, 1_000));
         assertEquals(0, gate.alertElapsed(4_000));
     }
+
+    @Test
+    public void reportsWhenTheLayerCanNextChangeOnItsOwn() {
+        OutputGate gate = new OutputGate();
+        assertEquals(Long.MAX_VALUE, gate.msUntilNextChange(1_000));
+        gate.armAmbient(1_000, 30_000);
+        assertEquals(30_000, gate.msUntilNextChange(1_000));
+        gate.startAlert(2_000, 4_000);
+        assertEquals(4_000, gate.msUntilNextChange(2_000));
+        assertEquals(25_000, gate.msUntilNextChange(6_000));
+        assertEquals(Long.MAX_VALUE, gate.msUntilNextChange(31_000));
+    }
 }

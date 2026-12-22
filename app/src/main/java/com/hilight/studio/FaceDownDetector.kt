@@ -41,6 +41,18 @@ internal fun isFaceDownWatchdogStale(
 }
 
 /**
+ * When a sensor sample was taken, on the elapsedRealtime clock in milliseconds. Batched samples are
+ * delivered together, so arrival time would squash a 1.5 s batch into one instant. A timestamp on
+ * another base, or one that looks older than any batch, falls back to arrival time.
+ */
+internal fun faceDownSampleElapsedMs(eventTimestampNs: Long, nowElapsedNs: Long, nowElapsedMs: Long): Long {
+    val ageNs = nowElapsedNs - eventTimestampNs
+    return if (ageNs in 0..MAX_SAMPLE_AGE_NS) nowElapsedMs - ageNs / 1_000_000 else nowElapsedMs
+}
+
+private const val MAX_SAMPLE_AGE_NS = 5_000_000_000L
+
+/**
  * Converts gravity samples into a stable face-down state.
  *
  * Android's positive Z axis points out through the screen, so a negative normalized Z means the

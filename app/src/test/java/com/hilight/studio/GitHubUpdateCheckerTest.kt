@@ -79,6 +79,40 @@ class GitHubUpdateCheckerTest {
     }
 
     @Test
+    fun `newer release candidate or the final release is offered over an rc`() {
+        val nextRc = GitHubUpdateChecker.resolve(
+            currentVersionName = "1.0.19-rc.1",
+            response = releases(release("v1.0.19-rc.2", prerelease = true), release("v1.0.19-rc.1")),
+        )
+        assertTrue(nextRc is UpdateCheckResult.Available)
+        assertEquals("1.0.19-rc.2", (nextRc as UpdateCheckResult.Available).release.versionName)
+
+        val final = GitHubUpdateChecker.resolve(
+            currentVersionName = "1.0.19-rc.2",
+            response = releases(release("v1.0.19-rc.2"), release("v1.0.19"), release("v1.0.19-rc.10")),
+        )
+        assertTrue(final is UpdateCheckResult.Available)
+        assertEquals("v1.0.19", (final as UpdateCheckResult.Available).release.tagName)
+
+        val same = GitHubUpdateChecker.resolve(
+            currentVersionName = "1.0.19-rc.1",
+            response = releases(release("v1.0.19-rc.1"), release("v1.0.18-rc.1")),
+        )
+        assertTrue(same is UpdateCheckResult.Current)
+        assertEquals("1.0.19-rc.1", (same as UpdateCheckResult.Current).latestVersionName)
+    }
+
+    @Test
+    fun `release candidates order numerically and below the final`() {
+        fun v(text: String) = GitHubUpdateChecker.ReleaseVersion.parse(text)!!
+        assertTrue(v("1.0.19-rc.2") < v("1.0.19-rc.10"))
+        assertTrue(v("1.0.19-rc.10") < v("1.0.19"))
+        assertTrue(v("1.0.18") < v("1.0.19-rc.1"))
+        assertEquals(0, v("v1.0.7-experimental").compareTo(v("1.0.7")))
+        assertEquals(0, v("1.0.7+build.5").compareTo(v("1.0.7")))
+    }
+
+    @Test
     fun `empty list and invalid response have distinct safe results`() {
         assertEquals(
             UpdateCheckResult.NoPublishedRelease,

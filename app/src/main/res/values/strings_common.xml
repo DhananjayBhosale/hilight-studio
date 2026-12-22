@@ -48,19 +48,20 @@
     <string name="cycle_pulse">One flash: snap to full, then fade away.</string>
     <string name="cycle_chase">One lap of a single lit LED around all eight.</string>
     <string name="cycle_comet">One lap of the comet head, its tail trailing 3 LEDs.</string>
-    <string name="cycle_wave">One wave travelling once across the array.</string>
+    <string name="cycle_wave">One wave travelling once across the lights.</string>
     <string name="cycle_rainbow">One trip through every hue, back to the start.</string>
     <string name="cycle_meter">One progressive fill from 1 to 8 LEDs, then resets.</string>
     <string name="cycle_strobe">A rapid triplet strobe burst followed by a pause.</string>
     <string name="cycle_heartbeat">One double-pulse heartbeat rhythm followed by a rest.</string>
     <string name="cycle_bounce">One back-and-forth bounce across the LEDs.</string>
-    <string name="cycle_radar">One smooth rotational radar sweep around the array.</string>
+    <string name="cycle_radar">One smooth rotational radar sweep around the lights.</string>
     <string name="cycle_converge">Two beams collide at the centre and burst outwards.</string>
     <string name="cycle_glitch">Erratic digital micro-sparks and cybernetic flickers.</string>
 
     <!-- Why the array is being held dark -->
     <string name="suppression_quiet_hours">Quiet hours</string>
     <string name="test_blocked_by_guard">Test blocked: %1$s</string>
+    <string name="test_not_connected">Not connected. Connect HiLight in Setup first.</string>
     <string name="suppression_low_battery">Low battery</string>
     <string name="suppression_power_saver">Battery Saver</string>
     <string name="suppression_screen_on">Screen-off only</string>
@@ -96,13 +97,18 @@
     <string name="duration_minutes_seconds">%1$dm %2$ds</string>
     <string name="duration_seconds_field">Seconds</string>
     <string name="duration_edit_seconds_action">Enter exact seconds</string>
+    <!-- Under that field while the typed value is not allowed; both are numbers of seconds -->
+    <string name="duration_range_hint">Enter %1$s to %2$s.</string>
 
     <!-- Buttons and labels used on more than one screen -->
     <string name="common_cancel">Cancel</string>
     <string name="common_save">Save</string>
+    <string name="common_ok">OK</string>
     <string name="common_close">Close</string>
     <string name="common_edit">Edit</string>
     <string name="common_test">Test</string>
+    <!-- In place of "Test" while that test plays -->
+    <string name="common_stop">Stop</string>
     <string name="common_delete">Delete</string>
     <string name="common_continue">Continue</string>
     <string name="common_keep_it_short">Keep it short</string>
@@ -112,5 +118,25 @@
 
     <!-- Said of a phone HiLight has no drawing for, in place of a model name -->
     <string name="device_generic">this device</string>
+
+    <!-- Spoken name of a rule card's on/off switch; %1$s is the app or chat -->
+    <string name="common_rule_switch">%1$s rule</string>
+    <string name="common_undo">Undo</string>
+    <!-- Snackbar after deleting a rule; %1$s is the app or chat -->
+    <string name="common_rule_deleted">%1$s rule deleted</string>
+    <!-- Spoken names of the ten colour dots -->
+    <string name="colour_red">Red</string>
+    <string name="colour_orange">Orange</string>
+    <string name="colour_yellow">Yellow</string>
+    <string name="colour_green">Green</string>
+    <string name="colour_cyan">Cyan</string>
+    <string name="colour_blue">Blue</string>
+    <string name="colour_purple">Purple</string>
+    <string name="colour_pink">Pink</string>
+    <string name="colour_white">White</string>
+    <string name="colour_light_pink">Light pink</string>
+    <!-- Spoken name of the eleventh dot, and title of the colour box it opens -->
+    <string name="colour_custom">Custom colour</string>
+    <string name="widget_hue">Hue</string>
 
 </resources>

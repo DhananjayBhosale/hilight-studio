@@ -7,15 +7,16 @@
     <string name="main_connected_pill">LED %1$d 個 · %2$s</string>
     <!-- "not connected" -->
     <string name="main_not_connected">未接続</string>
+    <string name="main_logo_description">HiLight Studio のロゴ</string>
 
     <!-- Spoken descriptions of the device illustration. Read aloud rather than seen, so they are full
          sentences and can be longer than a label would be. -->
-    <!-- "%1$s, camera bar with the HiLight array. %2$s" -->
-    <string name="hero_description">%1$s、HiLight の LED アレイがあるカメラバーです。%2$s</string>
-    <!-- "This model has no HiLight array." -->
-    <string name="hero_no_array">この機種に HiLight の LED アレイはありません。</string>
-    <!-- "The array is off." -->
-    <string name="hero_array_off">LED アレイはオフです。</string>
+    <!-- "%1$s, camera bar with the HiLight lights. %2$s" -->
+    <string name="hero_description">%1$s、HiLight の LED があるカメラバーです。%2$s</string>
+    <!-- "This model has no HiLight lights." -->
+    <string name="hero_no_array">この機種に HiLight の LED はありません。</string>
+    <!-- "The lights are off." -->
+    <string name="hero_array_off">LED は消灯しています。</string>
     <!-- "Showing %1$s." -->
     <string name="hero_showing">%1$s を表示しています。</string>
     <!-- "Preview of %1$s across eight LEDs" -->

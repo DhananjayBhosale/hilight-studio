@@ -600,6 +600,75 @@ public final class LightsBackendClearTest {
         assertEquals(LightsBackend.ClearResult.EXHAUSTED, rig.lights.lastClearResult());
     }
 
+    @Test
+    public void failedOpenSessionBacksOffInsteadOfRetryingEveryFrame() {
+        // C-5: a failing openSession was retried and logged on every 33 ms frame.
+        Rig rig = new Rig(new int[]{1, 2});
+        rig.io.throwOnOpen = true;
+        assertFalse(rig.lights.openSession(0));
+        assertFalse(rig.lights.openSession(0));
+        assertEquals(1, rig.io.priorities.size());
+
+        rig.clock.advance(LightsBackend.openBackoffMs(1));
+        assertFalse(rig.lights.openSession(0));
+        assertEquals(2, rig.io.priorities.size());
+
+        rig.io.throwOnOpen = false;
+        rig.clock.advance(LightsBackend.openBackoffMs(2));
+        assertTrue(rig.lights.openSession(0));
+        assertEquals(5_000L, LightsBackend.openBackoffMs(50));
+    }
+
+    @Test
+    public void openBackoffNeverSpendsCleanupPassesWithoutReachingTheService() {
+        // Finding 2: seven failed render opens grew the backoff to 5 s. Cleanup retried every
+        // second but was refused by that backoff, so every pass and the stop reserve were used with
+        // zero opens and zero black writes, and the cycle ended EXHAUSTED.
+        Rig rig = new Rig(LEDS);
+        rig.io.throwOnOpen = true;
+        for (int i = 1; i <= 7; i++) {
+            if (i > 1) rig.clock.advance(LightsBackend.openBackoffMs(i - 1));
+            assertFalse(rig.lights.openSession(1));
+        }
+        assertEquals(7, rig.io.priorities.size());
+        rig.io.throwOnOpen = false;
+        rig.resetObservations();
+        int writesBefore = rig.io.writeCalls;
+
+        rig.lights.requestBlackClearNow();
+        rig.clock.advance(1);
+        rig.lights.forceBlack();
+
+        assertEquals(1, rig.io.priorities.size());
+        assertEquals(LightsBackend.CLEANUP_PRIORITY, (int) rig.io.priorities.get(0));
+        assertTrue(rig.io.writeCalls > writesBefore);
+        assertEquals(LightsBackend.ClearResult.BINDER_ACCEPTED_UNVERIFIED,
+                rig.lights.lastClearAttemptResult());
+        assertFalse(rig.lights.isSessionOpen());
+    }
+
+    @Test
+    public void cleanupStillFollowsItsOwnRetryScheduleWhileTheServiceIsDown() {
+        // Cleanup bypasses the render backoff but keeps its own bound: one open per retry period
+        // and a fixed number of passes, so a dead service cannot cause a retry storm.
+        Rig rig = new Rig(LEDS);
+        rig.io.throwOnOpen = true;
+        assertFalse(rig.lights.openSession(1));
+        rig.resetObservations();
+        rig.lights.requestBlackClearNow();
+
+        for (int frame = 0; frame < 300; frame++) {
+            rig.clock.advance(Engine.FRAME_MS);
+            rig.lights.forceBlack();
+        }
+
+        int attempts = rig.io.priorities.size();
+        assertTrue("cleanup reached the service", attempts > 0);
+        assertTrue("bounded attempts, got " + attempts,
+                attempts <= LightsBackend.MAX_CLEANUP_BORROWS + 1);
+        assertTrue(rig.lights.isBlackClearTerminal());
+    }
+
     private static final class Rig {
         final FakeIo io = new FakeIo();
         final FakeClock clock = new FakeClock();
@@ -652,6 +721,7 @@ public final class LightsBackendClearTest {
         int failWriteAt = -1;
         int currentColor;
         boolean acceptOpen = true;
+        boolean throwOnOpen;
         boolean acceptClose = true;
         boolean readbackFollowsWrites;
         boolean throwOnRead;
@@ -663,8 +733,9 @@ public final class LightsBackendClearTest {
         final List<Integer> firstColors = new ArrayList<>();
 
         @Override
-        public boolean open(int priority) {
+        public boolean open(int priority) throws Exception {
             priorities.add(priority);
+            if (throwOnOpen) throw new Exception("lights service died");
             return acceptOpen;
         }
 

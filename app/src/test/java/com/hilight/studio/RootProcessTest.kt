@@ -50,5 +50,6 @@ class RootProcessTest {
             "command timed out after 1s (HiLight cleanup: scanning remaining renderers)",
             error?.message,
         )
+        assertEquals(RootCleanupStep.SCANNING_OTHERS, (error as RootProcess.CommandTimeout).cleanupStep)
     }
 }

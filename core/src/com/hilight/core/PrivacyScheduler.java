@@ -98,6 +98,11 @@ public final class PrivacyScheduler {
             new EnumMap<>(Activity.class);
     private final EnumMap<Activity, Episode> anyEpisodes = new EnumMap<>(Activity.class);
     private List<Rule> rules = Collections.emptyList();
+    /**
+     * True while the activity watcher has lost its source. Episodes keep their start, so the
+     * one-minute cap still counts from the original start, but nothing lights on old evidence.
+     */
+    private boolean observationUnavailable;
 
     public PrivacyScheduler() {
         for (Activity activity : Activity.values()) packages.put(activity, new HashMap<>());
@@ -109,6 +114,7 @@ public final class PrivacyScheduler {
 
     /** Reconciles an authoritative current snapshot; callbacks must not be applied as reference counts. */
     public void updateActive(Set<Use> uses, long now) {
+        observationUnavailable = false;
         EnumMap<Activity, Set<String>> next = new EnumMap<>(Activity.class);
         for (Activity activity : Activity.values()) next.put(activity, new HashSet<>());
         for (Use use : uses) next.get(use.activity).add(use.packageName);
@@ -132,9 +138,23 @@ public final class PrivacyScheduler {
     public void clearActive() {
         for (Map<String, Episode> entries : packages.values()) entries.clear();
         anyEpisodes.clear();
+        observationUnavailable = false;
+    }
+
+    /**
+     * The watcher can no longer see camera or microphone use. Output stops until the next
+     * successful snapshot; the episodes are kept so that snapshot cannot restart a used-up cap.
+     */
+    public void markUnavailable() {
+        observationUnavailable = true;
+    }
+
+    public boolean isObservationUnavailable() {
+        return observationUnavailable;
     }
 
     public Decision decision(long now) {
+        if (observationUnavailable) return Decision.inactive();
         Selection camera = select(Activity.CAMERA, now);
         if (camera.eligible != null) return decide(camera, now);
         Selection microphone = select(Activity.MICROPHONE, now);

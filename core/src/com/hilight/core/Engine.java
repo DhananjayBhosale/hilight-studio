@@ -57,6 +57,11 @@ public final class Engine {
     static final int USER_PRIORITY_MAX = 10;
     private static final long LIFECYCLE_CLEAR_TIMEOUT_MS = 4_000;
     private static final long LIFECYCLE_CLEAR_POLL_MS = 25;
+    /**
+     * Longest an idle, fully released renderer sleeps between checks. A state document, a privacy
+     * snapshot or stop wakes it at once; this is only a fallback.
+     */
+    static final long IDLE_PARK_MS = 2_000;
 
     /** Supplies time for renderer intervals. Values must be monotonic and include deep sleep. */
     interface ElapsedRealtimeClock {
@@ -95,13 +100,24 @@ public final class Engine {
     private long lastSeenManualBlackClearRequestId;
     /** Last manual cleanup request that actually armed a new bounded cycle. */
     private long lastAcceptedManualBlackClearRequestId;
-    /** Monotonic identity for each valid state document accepted by setState. */
-    private long stateGeneration;
-    /** State generation whose visible frame most recently crossed into LightsBackend.push(). */
-    private long lastVisibleAttemptGeneration = -1;
-    /** Exact active output config that most recently attempted a visible frame. */
+    /** Newest ambient window id this renderer has acted on (opened, or found already ended). */
+    private long lastAmbientWindowId;
+    /** Active output config that most recently attempted a visible frame. */
     private JSONObject lastVisibleConfig;
+    /** Engine dim when [lastVisibleConfig] last attempted a visible frame. */
+    private double lastVisibleDim = Double.NaN;
+    /** Animated config whose dark frames began before it showed anything, and since when. */
+    private JSONObject darkStartConfig;
+    private long darkStartSinceMs;
     private boolean stopped;
+    /** Set by a tick that left nothing to do until something outside changes (finding 9). */
+    private boolean idleParkable;
+    /** Longest a parked loop may sleep before the output layer changes on its own. */
+    private long parkForMs = IDLE_PARK_MS;
+    /** Counts outside changes; a parked loop wakes when it moves. */
+    private long wakeups;
+    /** Runs on the render thread just before it parks; host tests only. */
+    volatile Runnable parkHookForTest;
 
     private double dim = 1.0;
     private long ambientTimeoutMs = DEFAULT_AMBIENT_TIMEOUT_MS;
@@ -133,11 +149,34 @@ public final class Engine {
         this.lights = lights;
         this.elapsedRealtimeClock = elapsedRealtimeClock;
         this.safety = safety;
-        privacyWatcher = new AppOpsWatcher(active -> {
-            synchronized (lock) {
-                privacyScheduler.updateActive(active, elapsedRealtimeClock.nowMs());
+        privacyWatcher = new AppOpsWatcher(new AppOpsWatcher.Listener() {
+            @Override
+            public void onSnapshot(java.util.Set<PrivacyScheduler.Use> active, long gen, long ep) {
+                synchronized (lock) {
+                    // Checked under this lock (review 3 #2): a snapshot that waited here while
+                    // observation was switched off and on again belongs to the old session. The
+                    // watcher's own lock is only ever taken inside this one, never the reverse.
+                    if (!acceptsPrivacyEvent(gen, ep)) return;
+                    privacyScheduler.updateActive(active, elapsedRealtimeClock.nowMs());
+                    wakeLocked();
+                }
+            }
+
+            @Override
+            public void onUnavailable(long gen, long ep) {
+                synchronized (lock) {
+                    if (!acceptsPrivacyEvent(gen, ep)) return;
+                    privacyScheduler.markUnavailable();
+                    wakeLocked();
+                }
             }
         });
+    }
+
+    /** Caller holds {@link #lock}. A refresh after the observer was switched off is dropped (N-8). */
+    private boolean acceptsPrivacyEvent(long gen, long ep) {
+        return !stopped && state.optBoolean("privacyObserverEnabled", false)
+                && privacyWatcher.isCurrent(gen, ep);
     }
 
     public void start() throws Exception {
@@ -195,6 +234,7 @@ public final class Engine {
             if (stopped) return;
             stopped = true;
             running = false;
+            wakeLocked();
             privacyWatcher.stop();
             // A stop is an explicit retry even if a prior release was accepted by the framework but
             // the physical panel stayed latched.
@@ -231,7 +271,6 @@ public final class Engine {
             // revisions or arm a cleanup cycle that no render thread remains to drive.
             if (stopped) return;
             long elapsedRealtime = elapsedRealtimeClock.nowMs();
-            stateGeneration++;
             boolean previouslyEnabled = state.optBoolean("enabled", false) ||
                     state.optBoolean("privacyOutputEnabled", false);
             boolean enabled = o.optBoolean("enabled", false) ||
@@ -266,7 +305,32 @@ public final class Engine {
             // Defaulting to false matters: a document that omits the key must not arm. The app always
             // sends it, but the bootstrap file the app drops for a not-yet-running helper is just
             // {"enabled":false}, and defaulting to true let that open a window nobody asked for.
-            if (o.optBoolean("arm", false)) {
+            boolean visible = o.optBoolean("enabled", false);
+            JSONObject window = o.optJSONObject("ambientWindow");
+            if (window != null) {
+                // The app's single ambient window: an id and its original deadline on the shared
+                // elapsed-realtime clock (review 3 #3). Each id opens at most once, only for the
+                // time it has left and never past this renderer's own cap, so a late or repeated
+                // document can't extend anything. A replacement renderer adopts the window the
+                // user started (FAIL-2).
+                long id = window.optLong("id", 0);
+                long until = window.optLong("until", 0);
+                long left = Math.min(ambientTimeoutMs, until - elapsedRealtime);
+                if (visible && left > 0) {
+                    if (id > lastAmbientWindowId) {
+                        lastAmbientWindowId = id;
+                        gate.armAmbient(elapsedRealtime, left);
+                    }
+                } else if (id >= lastAmbientWindowId) {
+                    // The app says no window is open: it ended, the user switched off, a guard
+                    // cancelled it, or this document only shows a Test (review 4 #1, #3). End
+                    // this renderer's window as well, so a later document without a start can't
+                    // light the old one again. Its id is kept, so it never reopens.
+                    lastAmbientWindowId = id;
+                    gate.cancelAmbient();
+                }
+            } else if (visible && o.optBoolean("arm", false)) {
+                // Documents from older app builds. A disabled one never opens a window.
                 gate.armAmbient(elapsedRealtime, ambientTimeoutMs);
             }
             JSONObject a = o.optJSONObject("alert");
@@ -283,20 +347,32 @@ public final class Engine {
                 long asked = a.optLong("durationMs", 4000);
                 // an open-ended alert (a "while this app is open" hold) still gets the global cap
                 long dur = asked <= 0 ? ambientTimeoutMs : Math.min(asked, ALERT_MAX_MS);
+                // A finite alert carries the app's deadline on the shared elapsed-realtime clock
+                // (review 4 #1): delivered late, it shows only for the time left, and one that is
+                // already over never starts.
+                long until = a.optLong("until", 0);
+                if (asked > 0 && until > 0) dur = Math.min(dur, until - elapsedRealtime);
                 if (id != alertId) {
                     alertId = id;
                     alertRenewal = renewal;
-                    alert = a;
-                    gate.startAlert(elapsedRealtime, dur);
-                    renderer.reset();
-                    Log.i("alert " + id + " " + a.optString("pattern", "pulse") + " for " + dur + "ms"
-                            + (dur != asked ? " (asked " + asked + ", capped)" : ""));
+                    if (dur <= 0) {
+                        dropExpiredAlert();
+                        Log.i("alert " + id + " arrived after its deadline; not shown");
+                    } else {
+                        alert = a;
+                        gate.startAlert(elapsedRealtime, dur);
+                        renderer.reset();
+                        Log.i("alert " + id + " " + a.optString("pattern", "pulse") + " for "
+                                + dur + "ms" + (dur != asked ? " (asked " + asked + ", capped)" : ""));
+                    }
                 } else if (renewal != alertRenewal) {
                     // Same alert, same look, asked to keep going (an incoming call that is still
                     // ringing). Extend it without resetting the animation clock, or every renewal
                     // would visibly restart the effect mid-cycle.
                     alertRenewal = renewal;
-                    if (alert == null) {
+                    if (dur <= 0) {
+                        dropExpiredAlert();
+                    } else if (alert == null) {
                         alert = a;
                         gate.startAlert(elapsedRealtime, dur);
                         renderer.reset();
@@ -308,6 +384,31 @@ public final class Engine {
             }
             appliedStateRevision = o.optLong("stateRevision", appliedStateRevision);
             maybeAcceptManualBlackClear(o);
+            wakeLocked();
+        }
+    }
+
+    /**
+     * Ends the alert layer for an alert whose deadline has passed, keeping its id so a repeated
+     * copy of the same document doesn't start it either. Callers hold {@link #lock}.
+     */
+    private void dropExpiredAlert() {
+        alert = null;
+        gate.clearAlert();
+        renderer.reset();
+    }
+
+    /** Wakes a parked render loop. Callers hold {@link #lock}. */
+    private void wakeLocked() {
+        wakeups++;
+        idleParkable = false;
+        lock.notifyAll();
+    }
+
+    /** True when the last tick left the renderer idle and released; for tests. */
+    boolean isIdleParkable() {
+        synchronized (lock) {
+            return idleParkable;
         }
     }
 
@@ -355,6 +456,7 @@ public final class Engine {
                 o.put("lastSeenManualBlackClearRequestId", lastSeenManualBlackClearRequestId);
                 o.put("lastAcceptedManualBlackClearRequestId",
                         lastAcceptedManualBlackClearRequestId);
+                o.put("ambientWindowId", lastAmbientWindowId);
                 o.put("privacyObserverEnabled", state.optBoolean("privacyObserverEnabled", false));
                 o.put("privacyObserverState", privacyWatcher.state().name().toLowerCase(Locale.ROOT));
                 o.put("privacyPhase", privacyPhase.name().toLowerCase(Locale.ROOT));
@@ -375,7 +477,7 @@ public final class Engine {
         while (running) {
             try {
                 tick();
-                Thread.sleep(FRAME_MS);
+                waitForNextFrame();
             } catch (InterruptedException e) {
                 if (!running) return;
                 Log.w("render thread interrupted while active; continuing");
@@ -395,6 +497,42 @@ public final class Engine {
     }
 
     /**
+     * Sleeps one frame, or, when the renderer is dark, released and its cleanup is finished,
+     * parks until a state document, a privacy snapshot or stop arrives. Ticking 30 times a second
+     * with nothing to show only kept the process awake (finding 9).
+     */
+    private void waitForNextFrame() throws InterruptedException {
+        synchronized (lock) {
+            if (idleParkable && running) {
+                Runnable hook = parkHookForTest;
+                if (hook != null) hook.run();
+                long seen = wakeups;
+                long parkMs = Math.max(FRAME_MS, Math.min(IDLE_PARK_MS, parkForMs));
+                long deadline = System.nanoTime() + parkMs * 1_000_000L;
+                while (running && wakeups == seen) {
+                    long leftMs = (deadline - System.nanoTime()) / 1_000_000L;
+                    if (leftMs <= 0) break;
+                    lock.wait(leftMs);
+                }
+                return;
+            }
+        }
+        Thread.sleep(FRAME_MS);
+    }
+
+    /**
+     * Whether nothing can change until something outside does: no session, cleanup finished, and
+     * no privacy rule on a timed rhythm. Only reached from the dark, released branches of tick.
+     */
+    private boolean idleAfterRelease(PrivacyScheduler.Decision privacy, boolean privacyOutputEnabled) {
+        boolean privacyTimed = privacyOutputEnabled
+                && (privacy.phase == PrivacyScheduler.Phase.LIT
+                        || privacy.phase == PrivacyScheduler.Phase.COOLDOWN);
+        return !privacyTimed && !lights.isSessionOpen() && lights.isBlackClearTerminal()
+                && !lights.isBlackClearPending() && !lights.isUnreleasedFatal();
+    }
+
+    /**
      * Deterministic host-test entrypoint. The wall value is intentionally ignored: changing the
      * epoch clock must not alter a renderer deadline, animation phase, or safety window.
      */
@@ -406,6 +544,8 @@ public final class Engine {
         synchronized (lock) {
             // stop() may have closed the session after the loop condition was sampled.
             if (requireRunning && !running) return;
+            idleParkable = false;
+            parkForMs = IDLE_PARK_MS;
             boolean enabled = state.optBoolean("enabled", false);
             boolean privacyOutputEnabled = state.optBoolean("privacyOutputEnabled", false);
             int priority = clampUserPriority(state.optInt("priority", 0));
@@ -424,6 +564,7 @@ public final class Engine {
             if (!enabled && !privacyOwnsOutput) {
                 leavePrivacyRenderer();
                 blankAndRelease(elapsedRealtime, "released HiLight to the system");
+                idleParkable = idleAfterRelease(privacy, privacyOutputEnabled);
                 return;
             }
 
@@ -493,6 +634,8 @@ public final class Engine {
                             elapsedRealtime,
                             "idle cleanup — released HiLight to the system"
                     );
+                    // IDLE has no deadline left: only a new document can bring output back.
+                    idleParkable = idleAfterRelease(privacy, privacyOutputEnabled);
                     return;
             }
             int[] frame = renderer.frame(cfg, t, Math.max(1, lights.ledCount()));
@@ -506,14 +649,23 @@ public final class Engine {
             if (!FrameVisibility.isVisible(output)) {
                 if (isTransientAnimationDark(cfg)
                         && !safety.isResting()
-                        && lastVisibleAttemptGeneration == stateGeneration
-                        && cfg == lastVisibleConfig) {
+                        && (isSameVisibleLayer(cfg) || isStillStartingDark(cfg, elapsedRealtime))) {
                     transientDarkAndRelease(elapsedRealtime);
                 } else {
+                    // Keep the dark-start clock: this look stays terminal until it changes.
+                    JSONObject darkStart = darkStartConfig;
                     blankAndRelease(
                             elapsedRealtime,
                             "dark terminal frame — released HiLight to the system"
                     );
+                    darkStartConfig = darkStart;
+                    // A look that never animates (Off, or a colour dimmed to nothing) draws this
+                    // same dark frame until a new document arrives or its layer ends. Park until
+                    // then instead of redrawing it 30 times a second.
+                    if (!isTransientAnimationDark(cfg) && !safety.isResting()) {
+                        idleParkable = idleAfterRelease(privacy, privacyOutputEnabled);
+                        parkForMs = gate.msUntilNextChange(elapsedRealtime);
+                    }
                 }
                 return;
             }
@@ -524,8 +676,9 @@ public final class Engine {
                 if (lights.isSessionOpen() && !lights.closeSession()) return;
                 if (!lights.openSession(priority)) return;
             }
-            lastVisibleAttemptGeneration = stateGeneration;
             lastVisibleConfig = cfg;
+            lastVisibleDim = dim;
+            darkStartConfig = null;
             if (!lights.push(output)) return;
             markSettled();
         }
@@ -569,6 +722,7 @@ public final class Engine {
     }
 
     private void blankAndRelease(long elapsedRealtime, String why) {
+        darkStartConfig = null;
         lights.forceBlack();
         if (release(why)) {
             // The reported latch survives a valid black state and session close. Borrowing only
@@ -664,7 +818,36 @@ public final class Engine {
         return !lights.isSessionOpen() && lights.isBlackClearTerminal();
     }
 
-    private static boolean isTransientAnimationDark(JSONObject cfg) {
+    /**
+     * The same look that last reached the LEDs, even if a newer state document re-sent it. Every
+     * setState parses a new JSONObject, so identity alone made the first trough after any re-push
+     * terminal. Dim is part of the look: a dim change can make a visible look always dark.
+     */
+    private boolean isSameVisibleLayer(JSONObject cfg) {
+        if (lastVisibleConfig == null || Double.compare(dim, lastVisibleDim) != 0) return false;
+        return cfg == lastVisibleConfig || cfg.toString().equals(lastVisibleConfig.toString());
+    }
+
+    /**
+     * An animation may open on a dark frame (a pulse or blink trough) before its first visible one.
+     * Treat those as troughs for up to one cycle; a look still dark after that can never light, so
+     * it gets the full terminal cleanup.
+     */
+    private boolean isStillStartingDark(JSONObject cfg, long elapsedRealtime) {
+        if (darkStartConfig == null
+                || (darkStartConfig != cfg && !darkStartConfig.toString().equals(cfg.toString()))) {
+            darkStartConfig = cfg;
+            darkStartSinceMs = elapsedRealtime;
+        }
+        long window = Math.max(FRAME_MS, Math.min(MAX_DARK_START_MS, cfg.optLong("speedMs", 2000)));
+        return elapsedRealtime - darkStartSinceMs < window;
+    }
+
+    /** Longest dark opening treated as part of an animation rather than an always-dark look. */
+    static final long MAX_DARK_START_MS = 4_000;
+
+    /** Every animated pattern in [Renderer.frame]; each one can have an all-dark frame. */
+    static boolean isTransientAnimationDark(JSONObject cfg) {
         if (cfg == null) return false;
         String mode = cfg.optString("mode", cfg.optString("pattern", "off"));
         switch (mode) {
@@ -675,11 +858,19 @@ public final class Engine {
             case "comet":
             case "wave":
             case "rainbow":
+            case "meter":
+            case "strobe":
+            case "heartbeat":
+            case "bounce":
+            case "radar":
+            case "converge":
+            case "glitch":
             case "random":
                 return true;
             case "custom":
                 return cfg.optLong("rotateMs", 0) > 50;
             default:
+                // off, solid, gradient and unknown modes (drawn like solid) never animate.
                 return false;
         }
     }

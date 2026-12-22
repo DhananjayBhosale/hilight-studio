@@ -78,6 +78,8 @@ public final class AdbHelper {
                         config.instanceId,
                         config.exclusive).run();
             }
+            // run() returns only after a stop request or an uninstall, and a finished Engine.stop().
+            System.exit(0);
         } catch (Throwable t) {
             t.printStackTrace();
             System.exit(1);
@@ -255,27 +257,69 @@ public final class AdbHelper {
         this.allowInitialUnscopedVisible = allowInitialUnscopedVisible;
     }
 
+    /**
+     * Notices that the app was uninstalled, so the renderer does not keep the LEDs until a reboot.
+     *
+     * Both the APK this process runs from and the app's bridge folder must be gone: an update moves
+     * the APK but keeps the folder, and a helper started before the app was first opened has no
+     * folder yet. They must stay gone for {@link #GONE_CHECKS} checks in a row, because shared
+     * storage can disappear for a moment.
+     */
+    static final class UninstallWatch {
+        static final int GONE_CHECKS = 10;
+        private final File apk;
+        private final File bridgeDir;
+        private int missing;
+
+        UninstallWatch(String classPath, File bridgeDir) {
+            apk = classPath == null || classPath.isEmpty() ? null : new File(classPath);
+            this.bridgeDir = bridgeDir;
+        }
+
+        /** Call once per status tick. True once the app is gone for good. */
+        boolean uninstalled() {
+            boolean gone = apk != null && !apk.exists() && !bridgeDir.exists();
+            missing = gone ? missing + 1 : 0;
+            return missing >= GONE_CHECKS;
+        }
+    }
+
     private void run() throws Exception {
+        // ART runs this hook for System.exit, not for SIGTERM. Stoppers use StopRequest instead.
         Thread shutdownHook = new Thread(this::stopEngineOnce, "hilight-shutdown");
         Runtime runtime = Runtime.getRuntime();
         runtime.addShutdownHook(shutdownHook);
+        StopRequest.Target stopRequest = StopRequest.own();
+        // Keeps a request made while this helper was starting (review 2 #10).
+        StopRequest.clearIfStale(stopRequest);
         try {
             engine.start();
             Log.i("watching bridge as " + owner);
             long lastStatus = 0;
+            UninstallWatch uninstall =
+                    new UninstallWatch(System.getenv("CLASSPATH"), stateFile.getParentFile());
             while (true) {
+                if (StopRequest.pendingForThisProcess(stopRequest)) {
+                    Log.i("stop requested — cleaning up the LEDs before exit");
+                    StopRequest.clear(stopRequest);
+                    return;
+                }
                 // Wall-clock corrections must not suspend heartbeats until the old time catches up.
                 long now = SystemClock.elapsedRealtime();
                 reloadIfChanged();
                 if (now - lastStatus >= STATUS_MS) {
                     lastStatus = now;
                     writeStatus(now);
+                    if (uninstall.uninstalled()) {
+                        Log.i("app uninstalled — cleaning up the LEDs before exit");
+                        return;
+                    }
                 }
                 Thread.sleep(POLL_MS);
             }
         } finally {
-            // SIGTERM runs the hook; unexpected loop failures come through finally. Either path must
-            // blank and close exactly once before app_process exits.
+            // A stop request, an uninstall and unexpected loop failures come through finally; System.exit runs the
+            // hook. Every path must blank and close exactly once before app_process exits.
             stopEngineOnce();
             try {
                 runtime.removeShutdownHook(shutdownHook);

@@ -55,6 +55,55 @@ data class GuardState(
     }
 }
 
+/**
+ * Every guard verdict an output decision reads (review 6 #2): the always-on look, notification
+ * alerts, a Test preview, and privacy output, which follows the alert rules. [GuardState.suppression]
+ * alone can't show a change: under screen-off-only with the screen on it stays SCREEN_ON while
+ * Battery Saver, quiet hours or the battery level change what alerts, previews and privacy output
+ * may do. [dim] is part of it because entering or leaving a dimmed quiet window changes the
+ * brightness with no verdict changing at all.
+ */
+internal data class GuardPermissions(
+    val ambient: Boolean,
+    val alert: Boolean,
+    val preview: Boolean,
+    val privacy: Boolean,
+    val dim: Float = 1f,
+)
+
+internal fun GuardState.permissions(dim: Float = 1f): GuardPermissions = GuardPermissions(
+    ambient = suppression() == null,
+    alert = alertSuppression() == null,
+    preview = previewSuppressionReason() == null,
+    privacy = alertSuppression() == null,
+    dim = dim,
+)
+
+internal enum class GuardRefresh { NONE, SEND, SEND_AND_ARM }
+
+/**
+ * What a guard re-check does. It sends when the displayed reason or any permission changed since
+ * [plannedPermissions], the ones the last send planned with, so a change hidden behind an
+ * unchanged reason still reaches the renderer. Only the reason clearing can arm, and only with
+ * [armOnRelease] (the screen going off, the phone laid face down); a permission change alone sends
+ * unarmed.
+ */
+internal fun guardRefresh(
+    shownReason: Suppression?,
+    plannedPermissions: GuardPermissions?,
+    guards: GuardState,
+    armOnRelease: Boolean,
+    dim: Float = 1f,
+): GuardRefresh {
+    val reason = guards.suppression()
+    val reasonChanged = reason != shownReason
+    return when {
+        reasonChanged && armOnRelease && reason == null -> GuardRefresh.SEND_AND_ARM
+        reasonChanged || guards.permissions(dim) != plannedPermissions -> GuardRefresh.SEND
+        else -> GuardRefresh.NONE
+    }
+}
+
 /** Manual previews intentionally bypass only the face-down gate, matching [outputSuppression]. */
 internal fun GuardState.previewSuppressionReason(): Suppression? =
     copy(faceDownOnly = false).alertSuppression()
@@ -80,3 +129,11 @@ internal fun GuardState.outputSuppression(
     }
     return if (hasTransientAlert) effective.alertSuppression() else effective.suppression()
 }
+
+/**
+ * Whether a "While open" hold must be rebuilt. The same app with the same rule keeps its look (a
+ * random colour is not re-rolled every poll); the same app with an edited, reordered or different
+ * rule takes the new look straight away instead of waiting for the app to change.
+ */
+internal fun foregroundHoldNeedsUpdate(currentPkg: String?, currentRule: AppRule?, pkg: String, rule: AppRule) =
+    currentPkg != pkg || currentRule != rule

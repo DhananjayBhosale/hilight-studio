@@ -85,6 +85,12 @@ public final class LightsBackend {
     }
 
     private SessionIo io;
+    /** True once connect() built the reflected system-service proxy, which can be rebuilt. */
+    private boolean reconnectable;
+    /** Consecutive openSession exceptions, for backoff, log rate and reconnect (C-5). */
+    private int openFailures;
+    private long lastOpenFailureMs = Long.MIN_VALUE;
+    private long lastOpenLogMs = Long.MIN_VALUE;
     private final Clock clock;
     private final ForcedBlackClear.Sleeper sleeper;
     private int[] ids = new int[0];
@@ -158,6 +164,7 @@ public final class LightsBackend {
         // The injected host-test backend is already connected. Production instances start with no
         // SessionIo and continue through the reflected system-service setup below.
         if (io != null) return;
+        reconnectable = true;
         IBinder b = (IBinder) Class.forName("android.os.ServiceManager")
                 .getMethod("getService", String.class).invoke(null, "lights");
         if (b == null) throw new IllegalStateException("lights service missing");
@@ -333,8 +340,20 @@ public final class LightsBackend {
     public boolean openSession(int priority) {
         if (sessionOpen) return sessionPriority == priority;
         if (unreleasedFatal) return false;
+        // The render loop asks every frame. After a failure, wait before asking the service again
+        // instead of retrying and logging 30 times a second. Cleanup opens skip this wait: they
+        // already run on their own bounded schedule (one per CLEANUP_RETRY_MS, three passes plus
+        // the stop reserve), and a pass refused here would spend that budget without ever reaching
+        // the service, ending the cycle EXHAUSTED with no black write at all.
+        if (priority != CLEANUP_PRIORITY && openFailures > 0
+                && elapsedSince(lastOpenFailureMs) < openBackoffMs(openFailures)) {
+            return false;
+        }
         try {
+            if (io == null && reconnectable) connect();
             if (io == null || !io.open(priority)) return false;
+            if (openFailures > 0) Log.i("openSession recovered after " + openFailures + " failures");
+            openFailures = 0;
             sessionOpen = true;
             sessionPriority = priority;
             sessionIoFailed = false;
@@ -343,10 +362,29 @@ public final class LightsBackend {
             finalCloseOverrideAvailable = true;
             return true;
         } catch (Exception e) {
-            Log.w("openSession failed: " + e);
+            openFailures++;
+            lastOpenFailureMs = clock.nowMs();
+            if (elapsedSince(lastOpenLogMs) >= OPEN_FAILURE_LOG_MS) {
+                lastOpenLogMs = lastOpenFailureMs;
+                Log.w("openSession failed (" + openFailures + " in a row): " + e);
+            }
+            // A restarted system_server leaves the reflected proxy pointing at a dead binder.
+            // Rebuild it on the next attempt; no session is open, so no token is lost.
+            if (reconnectable && openFailures % OPEN_FAILURES_BEFORE_RECONNECT == 0) {
+                io = null;
+            }
             return false;
         }
     }
+
+    /** 100 ms after the first failure, doubling to at most five seconds. */
+    static long openBackoffMs(int failures) {
+        int shift = Math.min(Math.max(failures - 1, 0), 6);
+        return Math.min(100L << shift, 5_000L);
+    }
+
+    static final int OPEN_FAILURES_BEFORE_RECONNECT = 5;
+    private static final long OPEN_FAILURE_LOG_MS = 10_000;
 
     public boolean closeSession() {
         if (!sessionOpen) return true;

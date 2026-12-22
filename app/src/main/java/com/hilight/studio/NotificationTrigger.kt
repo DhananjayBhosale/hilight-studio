@@ -103,9 +103,10 @@ class NotificationTrigger : NotificationListenerService() {
      * [onNotificationRemoved]; the bound is there for the ones that went away while the listener was
      * not bound to see it.
      */
-    private val handled = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean =
-            size > MAX_TRACKED
+    private val handled = object : LinkedHashMap<String, ConversationMatch.SeenPost>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, ConversationMatch.SeenPost>,
+        ): Boolean = size > MAX_TRACKED
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -130,19 +131,21 @@ class NotificationTrigger : NotificationListenerService() {
 
         if (info.isGroupSummary) return                 // the app's own "3 new messages" wrapper
         if (info.isOngoing) return                      // media/progress notifications repeat a lot
-        if (!isNewMessage(info)) {
+        val matched = store.ruleForMessage(info)
+        if (!isNewMessage(info, matched)) {
             // The stamps go in the line because they are the only way to tell a genuine duplicate
             // (identical stamp) from a message that arrived carrying an older one — a resend, or a
             // sender whose clock runs behind, both of which look like a re-post from here.
             Log.i(
                 TAG,
-                "re-post from ${info.pkg}: stamp=${ConversationMatch.stampOf(info)} " +
-                    "not newer than ${lastStampFor(info.notifKey)}",
+                if (info.isOnlyAlertOnce) "update from ${info.pkg} marked only-alert-once; skipped"
+                else "re-post from ${info.pkg}: stamp=${ConversationMatch.stampOf(info)} " +
+                    "not newer than ${lastStampFor(info.notifKey)}, or nothing new in it",
             )
             return
         }
 
-        val rule = store.ruleForMessage(info) ?: run {
+        val rule = matched ?: run {
             reminders.remove(sbn.key)
             return
         }
@@ -317,7 +320,7 @@ class NotificationTrigger : NotificationListenerService() {
         if (signalOwner != owner) signalOwner?.let(store::cancelOwnedAlert)
         signalOwner = owner
         if (owner != null) {
-            store.showDeviceSignal(owner, callSignalLook(settings), 2500)
+            store.showDeviceSignal(owner, callSignalLook(settings), DeviceSignals.CALL_DURATION_MS)
         }
 
         if (!locked()) {
@@ -347,12 +350,12 @@ class NotificationTrigger : NotificationListenerService() {
         if (!rule.useAppColor || rule.randomColor) { store.fireAlert(rule, owner); return }
         observationScope?.launch {
             val notification = runCatching { activeNotifications?.firstOrNull { it.key == notificationKey } }.getOrNull() ?: return@launch
-            val color = AppColor.colorFor(this@NotificationTrigger, notification.packageName) ?: rule.color
+            val coloured = AppColor.applyTo(rule, this@NotificationTrigger, notification.packageName)
             // Icon lookup never keeps a removed notification or an edited rule alive.
             if (store.rules.value.none { it == savedRule || (it.id == savedRule.id && it.copy(conversationKey = savedRule.conversationKey) == savedRule) } ||
                 runCatching { activeNotifications?.none { it.key == notificationKey } }.getOrNull() != false ||
                 (owner.startsWith("reminder:") && !locked())) return@launch
-            store.fireAlert(rule.copy(color = color), owner)
+            store.fireAlert(coloured, owner)
         }
     }
 
@@ -369,15 +372,15 @@ class NotificationTrigger : NotificationListenerService() {
      */
     /** The stamp last acted on for [notifKey], for the log line that explains a discarded re-post. */
     private fun lastStampFor(notifKey: String): Long? =
-        synchronized(handled) { handled[notifKey] }
+        synchronized(handled) { handled[notifKey]?.stampMs }
 
-    private fun isNewMessage(info: MessageInfo): Boolean {
+    private fun isNewMessage(info: MessageInfo, rule: AppRule?): Boolean {
         // No key means nothing to remember it by. Letting it through beats having every keyless
         // notification share one slot and silence each other.
         if (info.notifKey.isEmpty()) return true
         synchronized(handled) {
-            if (!ConversationMatch.isNewer(info, handled[info.notifKey])) return false
-            handled[info.notifKey] = ConversationMatch.stampOf(info)
+            handled[info.notifKey] =
+                ConversationMatch.nextSeen(info, handled[info.notifKey], rule) ?: return false
             return true
         }
     }

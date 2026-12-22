@@ -8,9 +8,17 @@ import org.json.JSONTokener
 internal object RuleBackup {
     const val MAX_BYTES = 1_048_576
     const val MAX_RULES = 500
+    /** The longest keyword a backup can hold; the rule editor keeps new text within it. */
+    const val MAX_KEYWORD = 4096
     private const val VERSION = 1
 
-    data class MergeResult(val rules: List<AppRule>, val added: Int, val skipped: Int)
+    /** [conflicts] are saved rules kept as they were because the backup's copy differs. */
+    data class MergeResult(
+        val rules: List<AppRule>,
+        val added: Int,
+        val skipped: Int,
+        val conflicts: List<AppRule> = emptyList(),
+    )
 
     fun encode(rules: List<AppRule>): String {
         val text = JSONObject().put("format", "hilight-rules").put("version", VERSION)
@@ -19,6 +27,16 @@ internal object RuleBackup {
         decode(text) // Export only files which this version can safely restore.
         return text
     }
+
+    /** The first rule whose keyword is too long for a backup, so the export can name it. */
+    fun ruleWithOverlongKeyword(rules: List<AppRule>): AppRule? = rules.firstOrNull { it.keyword.length > MAX_KEYWORD }
+
+    /**
+     * The keyword field's next value: new text up to [MAX_KEYWORD], and any edit that shortens a
+     * keyword saved before the limit, so it can be brought back under it.
+     */
+    fun keywordEdit(current: String, typed: String): String =
+        if (typed.length <= MAX_KEYWORD || typed.length < current.length) typed else current
 
     fun decode(text: String): List<AppRule> {
         require(text.length <= MAX_BYTES && text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) {
@@ -44,23 +62,48 @@ internal object RuleBackup {
         }
     }
 
-    /** Atomic, non-destructive import. Different settings with the same identity need user resolution. */
+    /**
+     * Atomic, non-destructive import. A rule that already exists is never overwritten: an identical
+     * one is skipped, and one whose settings differ keeps the saved version and is reported, so one
+     * changed rule no longer blocks the rest of the restore (C-9).
+     */
+    /** The import would leave more than [MAX_RULES] rules; [total] is how many it would make. */
+    class TooManyRules(val total: Int) :
+        IllegalArgumentException("A maximum of $MAX_RULES rules can be imported.")
+
     fun merge(existing: List<AppRule>, imported: List<AppRule>): MergeResult {
         require(imported.map { it.id }.distinct().size == imported.size) { "Duplicate imported rule IDs." }
         val byId = existing.associateBy { it.id }
-        require(imported.none { byId[it.id]?.let { saved -> saved.copy(stableId = saved.id) != it.copy(stableId = it.id) } == true }) {
-            "A saved rule has the same identity but different settings. No rules were changed."
+        val additions = ArrayList<AppRule>()
+        val conflicts = ArrayList<AppRule>()
+        var skipped = 0
+        for (rule in imported) {
+            // A saved rule the app healed to a chat key by itself may have moved to a key-based id.
+            val saved = byId[rule.id] ?: existing.firstOrNull { ConversationMatch.isHealOf(it, rule) }
+            when {
+                saved == null -> additions += rule
+                sameSettings(saved, rule) -> skipped++
+                else -> conflicts += saved
+            }
         }
-        val additions = imported.filter { it.id !in byId }
-        require(existing.size + additions.size <= MAX_RULES) { "A maximum of 500 rules can be imported." }
-        return MergeResult(existing + additions, additions.size, imported.size - additions.size)
+        val total = existing.size + additions.size
+        if (total > MAX_RULES) throw TooManyRules(total)
+        return MergeResult(existing + additions, additions.size, skipped, conflicts)
+    }
+
+    /** Ignores identity bookkeeping, the on/off switch and a chat key the app learned by itself. */
+    private fun sameSettings(saved: AppRule, imported: AppRule): Boolean {
+        val key = if (ConversationMatch.isHealOf(saved, imported)) saved.conversationKey
+        else imported.conversationKey
+        return saved.copy(stableId = null, enabled = true) ==
+            imported.copy(stableId = null, enabled = true, conversationKey = key)
     }
 
     private fun validateRule(o: JSONObject) {
         val pkg = string(o, "pkg", 255)
         require(pkg == AppRule.ANY_APP || isPackage(pkg))
         string(o, "label", 1024)
-        string(o, "keyword", 4096)
+        string(o, "keyword", MAX_KEYWORD)
         optionalString(o, "conversationKey", 4096)
         optionalString(o, "conversationName", 4096)
         optionalString(o, "stableId", 4608)?.let { require(it.isNotBlank()) }

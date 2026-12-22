@@ -1,19 +1,24 @@
 package com.hilight.studio
 
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-/** Parses a typed duration in seconds into a value inside the slider's active millisecond range. */
+/**
+ * Parses a typed duration in seconds into milliseconds, or null when it is not a number or lies
+ * outside [minMs]..[maxMs]. Out of range is refused rather than clamped, so what the user typed is
+ * what gets saved, and the slider's active safety gate stays authoritative.
+ */
 internal fun parseDurationSeconds(
     text: String,
     minMs: Int,
     maxMs: Int,
 ): Int? {
-    if (minMs > maxMs) return null
     val seconds = text.trim().replace(',', '.').toDoubleOrNull() ?: return null
     if (!seconds.isFinite()) return null
-
-    // Clamp before narrowing so pasted exponents cannot overflow and the active safety gate remains
-    // authoritative. Math.round gives predictable millisecond precision instead of truncating.
-    val millis = (seconds * 1_000.0).coerceIn(minMs.toDouble(), maxMs.toDouble())
-    return millis.roundToInt()
+    // Rounding gives predictable millisecond precision, and to a Long it saturates on huge input.
+    val millis = (seconds * 1_000.0).roundToLong()
+    return if (millis in minMs.toLong()..maxMs.toLong()) millis.toInt() else null
 }
+
+/** [ms] as a bare number of seconds, the form the exact-seconds field takes: "0.15", "8". */
+internal fun secondsText(ms: Float): String =
+    "%.2f".format(ms / 1_000f).trimEnd('0').trimEnd('.', ',')

@@ -2,7 +2,8 @@
 # Builds a verified HiLight release with the permanent signing identity.
 # Signing settings come from the environment or from the git-ignored scripts/signing.local.env
 # (copy scripts/signing.local.env.example). Passwords come from the environment or macOS Keychain
-# and exist only in this short-lived, no-daemon build.
+# and exist only in this short-lived, no-daemon build. The configuration cache is off here, so they
+# are never written to the project's .gradle folder.
 set -euo pipefail
 
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -90,7 +91,7 @@ HILIGHT_STORE_FILE="$KEYSTORE" \
 HILIGHT_STORE_PASSWORD="$STORE_PASSWORD" \
 HILIGHT_KEY_ALIAS="$KEY_ALIAS" \
 HILIGHT_KEY_PASSWORD="$KEY_PASSWORD" \
-  ./gradlew --no-daemon :app:assembleRelease
+  ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
 
 cleanup
 

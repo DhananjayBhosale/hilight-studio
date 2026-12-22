@@ -1,9 +1,11 @@
 package com.hilight.studio
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -20,6 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +64,8 @@ import org.json.JSONObject
 fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val peeks by store.recentPeeks.collectAsStateWithLifecycle()
+    // A title is message text for many apps that aren't chats, so it stays hidden until asked for.
+    var showTitles by remember { mutableStateOf(false) }
 
     // Resolved up here because the taps below are not composable scopes, so stringResource cannot be
     // called inside them. Only this constant prose is hoisted; the JSON still waits for the tap.
@@ -75,6 +83,9 @@ fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PixelCard(tone = 3) {
                     Caption(privacyNote)
+                    ToggleRow(stringResource(R.string.inspector_show_titles), showTitles) {
+                        showTitles = it
+                    }
                     if (peeks.isNotEmpty()) {
                         Caption(
                             if (peeks.size == 1) stringResource(R.string.inspector_seen_one)
@@ -87,11 +98,11 @@ fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
                             // built on the tap rather than on every recomposition: the list changes
                             // while the dialog is open, every time a notification arrives
                             Button(
-                                onClick = { copyJson(ctx, peeksToJson(peeks, exportNote)) },
+                                onClick = { copyJson(ctx, peeksToJson(peeks, exportNote, showTitles)) },
                                 modifier = Modifier.weight(1f),
                             ) { ButtonLabel(stringResource(R.string.inspector_copy_json)) }
                             TextButton(
-                                onClick = { shareJson(ctx, peeksToJson(peeks, exportNote)) },
+                                onClick = { shareJson(ctx, peeksToJson(peeks, exportNote, showTitles)) },
                                 modifier = Modifier.weight(1f),
                             ) { ButtonLabel(stringResource(R.string.inspector_send)) }
                         }
@@ -108,7 +119,7 @@ fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         // no item key: the same notification is re-posted with the same key every
                         // time a chat updates, and duplicate keys are fatal to a lazy list
-                        items(peeks) { peek -> PeekCard(peek) }
+                        items(peeks) { peek -> PeekCard(peek, showTitles) }
                     }
                 }
             }
@@ -118,7 +129,7 @@ fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
 
 /** One notification, as the matcher sees it. */
 @Composable
-private fun PeekCard(peek: MessageInfo) {
+private fun PeekCard(peek: MessageInfo, showTitle: Boolean) {
     val name = peek.displayName
     PixelCard(tone = 3) {
         Row(
@@ -130,7 +141,7 @@ private fun PeekCard(peek: MessageInfo) {
             Text(
                 peek.pkg,
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.fillMaxWidth(0.58f),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
             // The distinction that decides whether a rule is even writable, so it is the one thing
             // readable at a glance. A failed read gets its own state rather than being folded into
@@ -153,7 +164,11 @@ private fun PeekCard(peek: MessageInfo) {
         Field(R.string.inspector_field_shortcut_id, peek.shortcutId)
         Field(R.string.inspector_field_sender, peek.sender)
         Field(R.string.inspector_field_conversation, peek.conversationTitle)
-        Field(R.string.inspector_field_title, peek.title)
+        if (showTitle || peek.title.isNullOrBlank()) {
+            Field(R.string.inspector_field_title, peek.title)
+        } else {
+            Caption(stringResource(R.string.inspector_field_title, stringResource(R.string.inspector_hidden)))
+        }
         // The one field whose value is a state rather than something the app supplied, so both
         // readings are whole lines and a translator can reword either without a value slot.
         Caption(
@@ -199,7 +214,7 @@ private fun Field(@StringRes line: Int, value: String?) {
  * `R.string.inspector_export_note` rather than being read from resources here, which keeps this a
  * plain function over data that a unit test can call without a Context.
  */
-fun peeksToJson(peeks: List<MessageInfo>, note: String): String {
+fun peeksToJson(peeks: List<MessageInfo>, note: String, includeTitles: Boolean = false): String {
     val array = JSONArray()
     peeks.forEach { peek ->
         array.put(
@@ -208,7 +223,15 @@ fun peeksToJson(peeks: List<MessageInfo>, note: String): String {
                 put("shortcutId", peek.shortcutId ?: JSONObject.NULL)
                 put("sender", peek.sender ?: JSONObject.NULL)
                 put("conversationTitle", peek.conversationTitle ?: JSONObject.NULL)
-                put("title", peek.title ?: JSONObject.NULL)
+                // Titles carry message text for many non-chat apps; exported only when shown.
+                put(
+                    "title",
+                    when {
+                        peek.title.isNullOrBlank() -> JSONObject.NULL
+                        includeTitles -> peek.title
+                        else -> HIDDEN_TITLE
+                    },
+                )
                 put("messagingStyle", peek.isMessagingStyle)
                 put("groupSummary", peek.isGroupSummary)
                 put("group", peek.isGroup)
@@ -229,11 +252,18 @@ fun peeksToJson(peeks: List<MessageInfo>, note: String): String {
     }.toString(2)
 }
 
+internal const val HIDDEN_TITLE = "(hidden)"
+
 private fun copyJson(ctx: Context, text: String) {
     // the clip label is an identifier the clipboard keys on rather than prose, so it is not a string
     // resource
-    ctx.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText("hilight-inspector", text))
+    val clip = ClipData.newPlainText("hilight-inspector", text).apply {
+        // Keeps the keyboard's clipboard preview from showing names and titles.
+        description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
     Toast.makeText(ctx, ctx.getString(R.string.inspector_copied_toast), Toast.LENGTH_SHORT).show()
 }
 

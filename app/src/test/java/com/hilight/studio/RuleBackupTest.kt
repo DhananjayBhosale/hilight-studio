@@ -20,6 +20,30 @@ class RuleBackupTest {
         assertEquals(listOf(rule, second), RuleBackup.decode(RuleBackup.encode(listOf(rule, second))))
     }
 
+    @Test fun `a keyword over the limit blocks the export, and the export can name its rule`() {
+        val max = RuleBackup.MAX_KEYWORD
+        val fits = rule.copy(keyword = "a".repeat(max))
+        val tooLong = AppRule(pkg = "com.example.mail", label = "Mail", keyword = "b".repeat(max + 1))
+        assertEquals(listOf(fits), RuleBackup.decode(RuleBackup.encode(listOf(fits))))
+        rejects { RuleBackup.encode(listOf(fits, tooLong)) }
+        assertEquals(tooLong, RuleBackup.ruleWithOverlongKeyword(listOf(fits, tooLong)))
+        assertEquals(null, RuleBackup.ruleWithOverlongKeyword(listOf(fits)))
+    }
+
+    @Test fun `the keyword field stops at the limit but lets a long keyword be shortened`() {
+        val max = RuleBackup.MAX_KEYWORD
+        assertEquals("abc", RuleBackup.keywordEdit("ab", "abc"))
+        assertEquals("a".repeat(max), RuleBackup.keywordEdit("a".repeat(max - 1), "a".repeat(max)))
+        // A paste that would go over the limit is refused; the field keeps what it had.
+        assertEquals("ab", RuleBackup.keywordEdit("ab", "ab" + "c".repeat(max)))
+        // A keyword saved before the limit can be shortened one step at a time, or cleared.
+        val saved = "d".repeat(max + 500)
+        assertEquals("d".repeat(max + 499), RuleBackup.keywordEdit(saved, "d".repeat(max + 499)))
+        assertEquals("", RuleBackup.keywordEdit(saved, ""))
+        // ...but not made longer.
+        assertEquals(saved, RuleBackup.keywordEdit(saved, saved + "e"))
+    }
+
     @Test fun `merge skips identical rules and keeps saved order without overwriting`() {
         val another = AppRule(pkg = "com.other", label = "Other")
         val merged = RuleBackup.merge(listOf(rule), listOf(rule, another))
@@ -36,8 +60,23 @@ class RuleBackupTest {
         assertEquals(1, merged.skipped)
     }
 
-    @Test fun `conflicting identity rejects entire merge`() {
-        rejects { RuleBackup.merge(listOf(rule), listOf(rule.copy(brightness = 0.5f))) }
+    @Test fun `a changed rule keeps the saved version and the rest still import`() {
+        // C-9: one rule that differs used to cancel the whole restore.
+        val another = AppRule(pkg = "com.other", label = "Other")
+        val merged = RuleBackup.merge(listOf(rule), listOf(rule.copy(brightness = 0.5f), another))
+        assertEquals(listOf(rule, another), merged.rules)
+        assertEquals(1, merged.added)
+        assertEquals(0, merged.skipped)
+        assertEquals(listOf(rule), merged.conflicts)
+    }
+
+    @Test fun `the enabled switch and a self-healed chat key are not conflicts`() {
+        val chat = AppRule(pkg = "com.chat", label = "Chat", conversationName = "Robin")
+        val healed = chat.copy(conversationKey = "shortcut-1", stableId = chat.id, enabled = false)
+        val merged = RuleBackup.merge(listOf(healed), listOf(chat))
+        assertEquals(listOf(healed), merged.rules)
+        assertEquals(1, merged.skipped)
+        assertTrue(merged.conflicts.isEmpty())
     }
 
     @Test fun `reject unsupported version malformed data and trailing content`() {

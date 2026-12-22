@@ -22,13 +22,27 @@
     <string name="rules_add">Add app rule</string>
 
     <!-- One rule card. The summary line is "pattern · when it fires": %1$s is a pattern name from
-         strings_common.xml or rules_random_colour, %2$s one of the two trigger phrases below. Those
-         phrases are lower case here and capitalised in the editor's selector, so they are separate
-         strings rather than one reused in both places. -->
+         strings_common.xml, %2$s one of the two trigger phrases below. With a colour that isn't fixed
+         it is "pattern · colour · when it fires". Those phrases are lower case here and capitalised in
+         the editor's selector, so they are separate strings rather than one reused in both places. -->
     <string name="rules_card_summary">%1$s · %2$s</string>
-    <string name="rules_random_colour">Random colour</string>
+    <string name="rules_card_summary_colour">%1$s · %2$s · %3$s</string>
+    <string name="rules_card_random_colour">random colour</string>
+    <string name="rules_card_app_colour">app icon colour</string>
     <string name="rules_trigger_notification_short">on notification</string>
     <string name="rules_trigger_foreground_short">while open</string>
+
+    <!-- Beside "Screen-off only" and "Face-down only" on the card's line of conditions: the rule
+         repeats while the notification is pending -->
+    <string name="rules_card_reminders">Reminders</string>
+
+    <!-- Above "Add app rule", one at a time, only while a rule that is on can't light -->
+    <string name="rules_blocked_off">HiLight is off, so rules won\'t light.</string>
+    <string name="rules_blocked_notification">Notification rules need notification access.</string>
+    <string name="rules_blocked_usage">While open rules need usage access.</string>
+
+    <!-- Bar after a button in the editor saved the rule and went on to something else -->
+    <string name="rules_saved">Rule saved</string>
 
     <!-- "Matched", not "fired": a rule matches even when a guard swallowed the flash. %1$s is a
          relative stamp from the chat_ago_* forms at the bottom of this file. -->
@@ -41,6 +55,7 @@
     <!-- The app picker. "Any app" is HiLight's own name for the catch-all, not an app label. -->
     <string name="rules_picker_title">Choose an app</string>
     <string name="rules_picker_search">Search</string>
+    <string name="rules_picker_none">No apps found</string>
     <string name="rules_any_app">Any app</string>
     <string name="rules_any_app_caption">Catch-all for apps without their own rule</string>
 
@@ -55,8 +70,7 @@
     <string name="rules_random_colour_each_time">Random colour each time</string>
     <string name="rules_chat_is_group">This chat is a group, so anything posted in it fires the rule.</string>
     <string name="rules_include_groups">Also when they post in a group</string>
-    <string name="rules_include_groups_hint">When off, only their own chat lights up, not group chats.</string>
-    <string name="rules_keyword_label">Only if it mentions (optional)</string>
+    <string name="rules_keyword_label">Only with this phrase (optional)</string>
     <string name="rules_only_screen_off">Only when the screen is off</string>
     <string name="rules_only_face_down">Only when the phone is face down</string>
     <string name="rules_time_per_cycle">Time per cycle</string>
@@ -67,12 +81,15 @@
     <string name="rules_show_for">Show for</string>
     <string name="rules_allow_one_minute">Allow up to 1 minute</string>
     <string name="rules_duration_warn_first_title">Longer than 30 seconds?</string>
-    <string name="rules_duration_warn_first_body">Every notification from this app would light the array for that long, which costs battery and is far beyond what stock HiLight does.</string>
+    <string name="rules_duration_warn_first_body">Every notification from this app would keep the lights on for that long, which costs battery and is far beyond what stock HiLight does.</string>
     <string name="rules_duration_warn_second_title">Are you sure?</string>
     <string name="rules_duration_warn_second_body">A busy app can fire often, so the LEDs may end up lit most of the time. You can turn this back down at any time.</string>
 
-    <!-- Last thing read before Save, when the edit would land on top of another rule -->
-    <string name="rules_replace_warning">Saving replaces an existing rule for the same target.</string>
+    <!-- Last thing read before Save, when another enabled While open rule covers the same app -->
+    <string name="rules_while_open_duplicate_warning">Another While open rule for this app is already on, and only one of them can light.</string>
+    <string name="rules_copy_replace_warning">Saving will replace the existing rule for this app.</string>
+    <!-- Under the trigger choice, when the global screen-off-only setting is on -->
+    <string name="rules_while_open_screen_off_warning">While open rules can\'t light while “Main style only while the screen is off” is on.</string>
 
     <!-- What a per-chat rule matches on, and the repair for a chat id that has gone stale. %1$s in
          rules_match_by_name is the app whose chat could be renamed. -->
@@ -163,13 +180,11 @@
         <item quantity="other">%1$d days ago</item>
     </plurals>
 
-    <!-- Privacy activity rules -->
-    <string name="privacy_section_title">Privacy activity</string>
-    <string name="privacy_intro">Use HiLight while Android reports that the microphone or camera is active.</string>
-    <string name="privacy_default_summary">Default: 10 s on, 10 s rest, for at most 1 minute.</string>
-    <string name="privacy_add">Add privacy activity</string>
-    <string name="privacy_add_for_app">Add privacy activity for this app</string>
-    <string name="privacy_choose_activity">Choose an activity</string>
+    <!-- Microphone and camera rules -->
+    <string name="privacy_section_title">Microphone and camera</string>
+    <string name="privacy_add">Add microphone or camera light</string>
+    <string name="privacy_add_for_app">Add microphone or camera light for this app</string>
+    <string name="privacy_choose_activity">Microphone or camera?</string>
     <string name="privacy_microphone">Microphone</string>
     <string name="privacy_camera">Camera</string>
     <string name="privacy_microphone_active">Microphone active</string>
@@ -181,7 +196,7 @@
     <string name="privacy_light_time">Light time</string>
     <string name="privacy_allow_long_light">Allow more than 30 seconds</string>
     <string name="privacy_long_warn_first_title">Light longer than 30 seconds?</string>
-    <string name="privacy_long_warn_first_body">The array will stay active for most of the one-minute privacy window. A shorter light period with a proper rest is safer.</string>
+    <string name="privacy_long_warn_first_body">The lights will stay active for most of the one-minute privacy window. A shorter light period with a proper rest is safer.</string>
     <string name="privacy_long_warn_second_title">Use the extended light time?</string>
     <string name="privacy_long_warn_second_body">Long continuous use has not been tested on this hardware. The one-minute episode limit still applies.</string>
     <string name="privacy_cooldown">Rest time</string>
@@ -192,18 +207,43 @@
     <string name="privacy_one_minute_cap">Stops when use ends or after 1 minute, and may react to the viewfinder before recording starts.</string>
     <string name="rules_export">Export rules</string>
     <string name="rules_import">Import rules</string>
-    <string name="rules_backup_privacy">This file includes app names, contact or chat names, chat IDs, and keyword filters saved in your rules. It does not include notification history. Keep it private. Export this information?</string>
+    <string name="rules_backup_privacy">This file includes app names, contact or chat names, chat IDs, and keyword filters saved in your rules. It does not include notification history. Microphone and camera rules are not included. Keep it private. Export this information?</string>
     <string name="rules_backup_exported">Rules exported. Keep the file private.</string>
-    <string name="rules_backup_failed">Backup failed; use a rule file under 1 MB with no conflicting rules.</string>
-    <string name="rules_import_confirm">Import %1$d rules? Existing rules stay unchanged. Identical rules are skipped; conflicting rules cancel the import. Imported rules keep their enabled state and matching conditions.</string>
-    <string name="rules_import_done">Added %1$d rules. Skipped %2$d existing rules.</string>
+    <string name="rules_export_failed">Couldn\'t save the file. Try again or pick a different folder.</string>
+    <string name="rules_export_keyword_too_long">The rule for %1$s has a keyword over 4,096 characters. Shorten it, then export again.</string>
+    <string name="rules_keyword_too_long">Too long to export. Shorten to 4,096 characters or fewer.</string>
+    <!-- A file chosen for import that can't be read -->
+    <string name="rules_backup_failed">Backup failed; use a valid HiLight rule file under 1 MB.</string>
+    <plurals name="rules_import_confirm">
+        <item quantity="one">Import %1$d rule? Existing rules stay unchanged. Identical rules are skipped, and where a saved rule differs, your saved version is kept. Imported rules keep their enabled state and matching conditions.</item>
+        <item quantity="other">Import %1$d rules? Existing rules stay unchanged. Identical rules are skipped, and where a saved rule differs, your saved version is kept. Imported rules keep their enabled state and matching conditions.</item>
+    </plurals>
+    <plurals name="rules_import_added">
+        <item quantity="one">Added %1$d rule.</item>
+        <item quantity="other">Added %1$d rules.</item>
+    </plurals>
+    <plurals name="rules_import_skipped">
+        <item quantity="one">Skipped %1$d existing rule.</item>
+        <item quantity="other">Skipped %1$d existing rules.</item>
+    </plurals>
+    <!-- %1$d is how many rules the import would leave, %2$d the limit (500). -->
+    <plurals name="rules_import_too_many">
+        <item quantity="one">Not imported: it would make %1$d rule, over the limit of %2$d.</item>
+        <item quantity="other">Not imported: it would make %1$d rules, over the limit of %2$d.</item>
+    </plurals>
     <string name="rules_group">%1$s · %2$d rules</string>
     <string name="rules_move_up">Move up</string>
     <string name="rules_move_down">Move down</string>
-    <string name="rules_priority_hint">Chat rules match first, then text rules, then the app rule, and the top one wins.</string>
-    <string name="rules_app_color">Use app icon color</string>
-    <string name="rules_app_color_hint">Uses the app\'s icon color, or your saved color if there is none.</string>
+    <string name="rules_priority_hint">Chat rules match first, then keyword rules, then the app rule, and the top one wins.</string>
+    <string name="rules_app_color">Use app icon colour</string>
+    <string name="rules_app_color_hint">Uses the app\'s icon colour, or your saved colour if there is none.</string>
     <string name="rules_repeat_sleep_hint">Reminders may be late while the phone sleeps, and missed ones never pile up.</string>
-    <string name="rules_repeat_pulse_hint">Longer pulses need a longer interval, so the array stays dark at least 80% of the time.</string>
+    <string name="rules_repeat_pulse_hint">Longer pulses need a longer interval, so the lights stay off at least 80% of the time.</string>
     <string name="rules_keyword_summary">Text contains: %1$s</string>
+    <!-- After an import; %1$d is a count, %2$s a comma-separated list of rule names -->
+    <plurals name="rules_import_conflicts">
+        <item quantity="one">Kept your saved version of %1$d rule that differs from the backup: %2$s</item>
+        <item quantity="other">Kept your saved version of %1$d rules that differ from the backup: %2$s</item>
+    </plurals>
+
 </resources>

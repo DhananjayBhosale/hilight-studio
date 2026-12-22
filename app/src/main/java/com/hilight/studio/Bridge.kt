@@ -19,11 +19,16 @@ object Bridge {
 
     private const val TAG = "HiLightBridge"
     const val DIR_NAME = "hilight"
-    const val DEVICE_DIR = "/storage/emulated/0/Android/data/com.hilight.studio/files/hilight"
     private val statusCache = BridgeStatusCache()
 
     private fun dir(ctx: Context): File =
         File(ctx.getExternalFilesDir(null), DIR_NAME).apply { if (!exists()) mkdirs() }
+
+    /**
+     * The bridge folder as the root renderer must open it: this user's and this package's own
+     * external files folder, not a hard-coded user 0 and package path (N-9).
+     */
+    fun deviceDir(ctx: Context): String = dir(ctx).absolutePath
 
     fun stateFile(ctx: Context) = File(dir(ctx), "state.json")
     private fun statusFile(ctx: Context) = File(dir(ctx), "helper_status.json")
@@ -40,8 +45,30 @@ object Bridge {
             dir(ctx)
             stateFile(ctx).let { if (!it.exists()) it.writeText("{\"enabled\":false}") }
             statusFile(ctx).let { if (!it.exists()) it.writeText("{}") }
+            filesReady = true
         }.onFailure { Log.w(TAG, "could not prepare bridge files", it) }
     }
+
+    /**
+     * [ensureFiles] on the state file's own background lane, so app start does no external-storage
+     * I/O on the main thread (finding 10). A state write queued after it replaces this job but
+     * prepares the files itself first, so either way they exist before the first write lands.
+     */
+    fun ensureFilesInBackground(ctx: Context) {
+        val app = ctx.applicationContext ?: ctx
+        LatestWinsQueue.pushes.submit(STATE_FILE_KEY, ENSURE_FILES_ONLY) { doc ->
+            if (doc == ENSURE_FILES_ONLY) ensureFilesOnce(app) else writeStateNow(app, doc)
+        }
+    }
+
+    @Volatile private var filesReady = false
+
+    private fun ensureFilesOnce(ctx: Context) {
+        if (!filesReady) ensureFiles(ctx)
+    }
+
+    /** Not a state document: never written, only tells the lane to prepare the files. */
+    private const val ENSURE_FILES_ONLY = "ensure-bridge-files"
 
     /** Builds the state document both transports understand. */
     fun stateJson(
@@ -60,6 +87,12 @@ object Bridge {
         stateRevision: Long = 0,
         /** Opaque one-shot id; absent from every ordinary renderer document. */
         manualBlackClearRequestId: Long? = null,
+        /**
+         * Store's statement about the ambient window: the open one (id and original deadline), or a
+         * closed one (deadline 0) that ends every window up to its id. Only Store's own output
+         * documents carry it; lifecycle idles leave the renderer's window alone.
+         */
+        ambientWindow: AmbientWindow? = null,
     ): String =
         JSONObject().apply {
             put("v", 2)
@@ -78,6 +111,11 @@ object Bridge {
             if (alert != null) put("alert", alert)
             if (manualBlackClearRequestId != null) {
                 put("manualBlackClearRequestId", manualBlackClearRequestId)
+            }
+            if (ambientWindow != null) {
+                put("ambientWindow", JSONObject()
+                    .put("id", ambientWindow.id)
+                    .put("until", if (enabled) ambientWindow.untilElapsed else 0L))
             }
         }.toString()
 
@@ -102,8 +140,17 @@ object Bridge {
      * then rename, so whichever payload lost the write race was the one promoted and the other push
      * vanished. Only this app writes the state file, so serialising here is enough.
      */
-    @Synchronized
     fun writeState(ctx: Context, json: String) {
+        // Off the main thread; a newer document replaces one still waiting (C-4).
+        val app = ctx.applicationContext ?: ctx
+        LatestWinsQueue.pushes.submit(STATE_FILE_KEY, json) { writeStateNow(app, it) }
+    }
+
+    private const val STATE_FILE_KEY = "bridge-state-file"
+
+    @Synchronized
+    private fun writeStateNow(ctx: Context, json: String) {
+        ensureFilesOnce(ctx)
         // Never let a bridge failure take the UI down with it.
         runCatching {
             val target = stateFile(ctx)
@@ -141,13 +188,54 @@ object Bridge {
         BridgeStatusCache.validInstanceId(rendererInstanceId) &&
             targetedRendererInstanceId(json) == rendererInstanceId
 
-    fun readStatus(ctx: Context): HelperStatus {
-        val f = statusFile(ctx)
-        val raw = runCatching { f.takeIf(File::exists)?.readText() }
+    /**
+     * Reads the helper's status file. With [reuseWithinMs] above zero, file text read that recently
+     * (by any caller, including the background poll) is parsed again instead of touching storage,
+     * so pushes made while a slider moves don't read external storage on the main thread
+     * (finding 6). Liveness is still judged against the current time.
+     */
+    fun readStatus(ctx: Context, reuseWithinMs: Long = 0): HelperStatus = synchronized(readLock) {
+        readStatusLocked(ctx, reuseWithinMs)
+    }
+
+    /**
+     * One reader at a time, file read and publication together (review 3 #5): two threads reading
+     * at different moments could otherwise publish in the other order, so an older sample from a
+     * former helper could replace a newer one from its successor. The file is a few hundred bytes.
+     */
+    private val readLock = Any()
+
+    private fun readStatusLocked(ctx: Context, reuseWithinMs: Long): HelperStatus {
+        val recent = lastRaw?.takeIf {
+            reuseWithinMs > 0 && SystemClock.elapsedRealtime() - it.atElapsedMs in 0..reuseWithinMs
+        }
+        if (recent != null) return statusCache.readNow(recent.text)
+        val raw = runCatching { statusFile(ctx).takeIf(File::exists)?.readText() }
             .onFailure { Log.w(TAG, "unreadable status", it) }
             .getOrNull()
-        return statusCache.read(raw, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+        // Clocks are sampled inside the cache, after the file was read: sampled first, a
+        // heartbeat written during the read looked like it came from the future (finding 2).
+        val readAt = SystemClock.elapsedRealtime()
+        val status = statusCache.readNow(raw)
+        // A read that caught the helper mid-write is never reused: the next caller reads again.
+        lastRaw = RawStatus(raw, readAt).takeIf {
+            status.identityResolved || raw.isNullOrBlank() || isWholeJson(raw)
+        }
+        return status
     }
+
+    private fun isWholeJson(raw: String): Boolean = runCatching { JSONObject(raw) }.isSuccess
+
+    /**
+     * How long [readStatus] callers on hot paths may reuse status file text: a little over the
+     * 1.5 s poll, whose background read refreshes it, so pushes between polls never read storage on
+     * the main thread. Liveness still uses the heartbeat's age against the current time.
+     */
+    const val STATUS_REUSE_MS = 1_600L
+
+    private class RawStatus(val text: String?, val atElapsedMs: Long)
+
+    @Volatile private var lastRaw: RawStatus? = null
 
     /** Used after an exact process-exit proof so a cached heartbeat cannot impersonate a successor. */
     fun forgetStatusInstance(rendererInstanceId: String) {
@@ -174,12 +262,33 @@ object Bridge {
         /** An observed previous-boot process cannot revive when this boot reaches its old uptime. */
         private val previousBootIdentities = mutableSetOf<ProcessIdentity>()
 
+        /**
+         * [read] with both clocks sampled under this cache's lock, after the caller's file read, so
+         * no heartbeat published before the sample can look newer than "now".
+         */
+        fun readNow(raw: String?): HelperStatus =
+            readAt(raw, System::currentTimeMillis, SystemClock::elapsedRealtime)
+
+        @Synchronized
+        fun readAt(raw: String?, wallMs: () -> Long, elapsedMs: () -> Long): HelperStatus =
+            read(raw, wallMs(), elapsedMs())
+
         @Synchronized
         fun read(raw: String?, nowMs: Long, nowElapsedMs: Long? = null): HelperStatus {
             val parsedFromDisk = parseGood(raw)
             val parsed = parsedFromDisk?.takeUnless {
                 val forgottenAt = forgotten[it.identity()]
                 forgottenAt != null && it.timestampMs <= forgottenAt
+            }?.takeUnless { candidate ->
+                // Two threads can read the file at different moments and publish in the other
+                // order. An older sample of the same process never replaces a newer one.
+                // Ordered by the monotonic heartbeat when both have one: wall time can step back.
+                val current = lastGood
+                val currentBeat = current?.heartbeatElapsedRealtimeMs
+                val candidateBeat = candidate.heartbeatElapsedRealtimeMs
+                current != null && current.identity() == candidate.identity() &&
+                    if (currentBeat != null && candidateBeat != null) candidateBeat < currentBeat
+                    else candidate.timestampMs < current.timestampMs
             }
             parsed?.also {
                 lastGood = it
@@ -197,15 +306,26 @@ object Bridge {
             val good = unreleasedFatal ?: lastGood
                 ?: return HelperStatus(alive = false, identityResolved = parsedFromDisk != null)
             val monotonic = nowElapsedMs != null && good.heartbeatElapsedRealtimeMs != null
-            val age = if (monotonic) nowElapsedMs - good.heartbeatElapsedRealtimeMs
+            val rawAge = if (monotonic) nowElapsedMs - good.heartbeatElapsedRealtimeMs
                 else nowMs - good.timestampMs
-            if (monotonic && age < 0) previousBootIdentities.add(good.identity())
-            val alive = good.identity() !in previousBootIdentities &&
+            // Reads are ordered and the clock is sampled after them, so a heartbeat from this boot
+            // can never be ahead: a future one proves nothing and is not live (review 3 #5). It
+            // excludes the process for good only on clear evidence of an earlier boot (far ahead,
+            // or written before this boot by the wall clock); otherwise the next read decides.
+            val future = monotonic && rawAge < 0
+            val bootWall = nowElapsedMs?.let { nowMs - it }
+            val writtenBeforeBoot = bootWall != null &&
+                good.timestampMs < bootWall - PREVIOUS_BOOT_MARGIN_MS
+            if (future && (rawAge < -FUTURE_HEARTBEAT_TOLERANCE_MS || writtenBeforeBoot)) {
+                previousBootIdentities.add(good.identity())
+            }
+            val age = rawAge
+            val alive = good.identity() !in previousBootIdentities && !future &&
                 age in (if (monotonic) 0L else -5_000L)..STATUS_STALE_AFTER_MS
             // A negative monotonic age only catches a boot that hasn't yet reached the old uptime.
             // An expired heartbeat whose wall time predates this boot's start is from an earlier
             // boot too. Wall time can jump forward, so this never overrides a live heartbeat.
-            val bootWallMs = nowElapsedMs?.let { nowMs - it }
+            val bootWallMs = bootWall
             val previousBoot = good.identity() in previousBootIdentities || (!alive &&
                 bootWallMs != null && good.timestampMs < bootWallMs - PREVIOUS_BOOT_MARGIN_MS)
             return good.status.copy(
@@ -363,6 +483,8 @@ object Bridge {
 
         companion object {
             private const val STATUS_STALE_AFTER_MS = 4_000L
+            /** A monotonic heartbeat at most this far ahead of the reader is a read/write race. */
+            internal const val FUTURE_HEARTBEAT_TOLERANCE_MS = 1_000L
             /** Tolerates small wall-clock corrections; a reboot leaves a far larger gap. */
             private const val PREVIOUS_BOOT_MARGIN_MS = 2_000L
             private const val MAX_FORGOTTEN_IDENTITIES = 64
@@ -453,7 +575,7 @@ object Bridge {
      */
     fun renewedAlertJson(current: JSONObject, next: JSONObject, renewal: Long): JSONObject? {
         fun look(o: JSONObject) = JSONObject(o.toString()).apply {
-            remove("id"); remove("durationMs"); remove("renewal")
+            remove("id"); remove("durationMs"); remove("renewal"); remove("until")
         }.toString()
         if (look(current) != look(next)) return null
         return JSONObject(current.toString()).apply {

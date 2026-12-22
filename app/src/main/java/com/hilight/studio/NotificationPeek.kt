@@ -76,6 +76,11 @@ object NotificationPeek {
             n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0
         }.getOrDefault(false)
 
+        // An update the app asked Android to keep silent (FAIL-8): the listener must not flash for it
+        // either once it has acted on the first post.
+        val onlyAlertOnce = runCatching { n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 }
+            .getOrDefault(false)
+
         // shortcutId has been on Notification since API 26, so at minSdk 37 there is nothing to
         // guard against. It is also the best key on offer: an opaque per-chat id that survives the
         // contact being renamed, which no name-based rule ever does.
@@ -105,6 +110,8 @@ object NotificationPeek {
             isOngoing = ongoing,
             isMessagingStyle = style != null,
             messageStampMs = chat?.stampMs ?: 0L,
+            isOnlyAlertOnce = onlyAlertOnce,
+            category = runCatching { n.category }.getOrNull(),
         )
     }
 

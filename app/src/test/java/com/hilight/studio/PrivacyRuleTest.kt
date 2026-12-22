@@ -99,4 +99,16 @@ class PrivacyRuleTest {
             }
         }
     }
+
+    @Test
+    fun `switching between microphone and camera keeps a chosen colour`() {
+        val microphone = PrivacyRule.default(PrivacyActivity.MICROPHONE)
+        val camera = PrivacyRule.default(PrivacyActivity.CAMERA)
+        assertEquals(camera, microphone.withActivity(PrivacyActivity.CAMERA))
+        assertEquals(microphone, microphone.withActivity(PrivacyActivity.CAMERA).withActivity(PrivacyActivity.MICROPHONE))
+
+        val chosen = microphone.copy(color = 0xFF2979FF.toInt())
+        assertEquals(chosen.color, chosen.withActivity(PrivacyActivity.CAMERA).color)
+        assertEquals(chosen, chosen.withActivity(PrivacyActivity.CAMERA).withActivity(PrivacyActivity.MICROPHONE))
+    }
 }

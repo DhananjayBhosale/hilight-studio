@@ -5,12 +5,12 @@
     <string name="device_signals_charging">Charging indicator</string>
     <string name="device_signals_gauge">Show battery level instead</string>
     <string name="device_signals_gauge_description">Shows the battery level on the eight lights for 2 seconds when you plug in or reach your charged level.</string>
-    <string name="device_signals_charging_description">Plays your style for 2 seconds every 15 seconds while charging, then a steady color once charged.</string>
+    <string name="device_signals_charging_description">Plays the charging style for 2 seconds every 15 seconds. Once charged, each pulse is the solid charged colour.</string>
     <string name="device_signals_charging_style">Charging style</string>
-    <string name="device_signals_charging_color">Charging color</string>
-    <string name="device_signals_charging_by_level">Color follows battery level</string>
-    <string name="device_signals_charged_color">Charged color</string>
-    <string name="device_signals_full_percent">Charged level: %1$d%%</string>
+    <string name="device_signals_charging_color">Charging colour</string>
+    <string name="device_signals_charging_by_level">Colour follows battery level</string>
+    <string name="device_signals_charged_color">Charged colour</string>
+    <string name="device_signals_charged_level">Charged level</string>
     <string name="device_signals_dnd">DND activation signal</string>
     <string name="device_signals_dnd_description">Pulses for 2 seconds when Do Not Disturb turns on.</string>
     <string name="device_signals_calls">Incoming call signal</string>

@@ -7,15 +7,24 @@ enum class RootFailureCode {
     RENDERER_STUCK, OTHER_RENDERER_RUNNING,
 }
 
+/** Last step the previous-renderer cleanup reported before it failed or timed out. */
+enum class RootCleanupStep { NONE, CHECKING_IDENTITY, WAITING_FOR_EXIT, FORCING_EXIT, SCANNING_OTHERS }
+
+/** Root manager whose folder exists under /data/adb. */
+enum class RootManager { KERNELSU, APATCH, MAGISK }
+
 data class RootAttemptDiagnostics(
     val phase: RootStartupPhase = RootStartupPhase.IDLE,
     val failure: RootFailureCode = RootFailureCode.NONE,
+    val cleanupStep: RootCleanupStep = RootCleanupStep.NONE,
 )
 
 data class RootConnectionDiagnostics(
     val state: RootBackend.State,
     val starting: Boolean,
     val attempt: RootAttemptDiagnostics,
+    /** Null until root permission has been granted once in this process. */
+    val managers: List<RootManager>? = null,
 )
 
 /** Shizuku transport snapshot; fixed vocabulary only, never exception text. */

@@ -5,7 +5,8 @@ import java.util.concurrent.TimeUnit
 
 /** Drain available output while waiting, without a reader that descendants can keep blocked. */
 internal object RootProcess {
-    class CommandTimeout(message: String) : IllegalStateException(message)
+    class CommandTimeout(message: String, val cleanupStep: RootCleanupStep) :
+        IllegalStateException(message)
 
     data class Result(val code: Int, val output: String)
 
@@ -42,14 +43,12 @@ internal object RootProcess {
                 }
                 if (System.nanoTime() - started >= timeoutNanos) {
                     // Report only our fixed progress markers, never arbitrary command output.
-                    val phase = output.toString("UTF-8").lineSequence().lastOrNull {
-                        it == "HiLight cleanup: checking source identity" ||
-                            it == "HiLight cleanup: waiting for renderer exit" ||
-                            it == "HiLight cleanup: forcing renderer exit" ||
-                            it == "HiLight cleanup: scanning remaining renderers"
-                    }
-                    throw CommandTimeout("command timed out after ${timeoutSeconds}s" +
-                        (phase?.let { " ($it)" } ?: ""))
+                    val step = RootCommand.cleanupStep(output.toString("UTF-8"))
+                    val phase = RootCommand.CLEANUP_MARKERS.entries.firstOrNull { it.value == step }?.key
+                    throw CommandTimeout(
+                        "command timed out after ${timeoutSeconds}s" + (phase?.let { " ($it)" } ?: ""),
+                        step,
+                    )
                 }
             }
         } finally {

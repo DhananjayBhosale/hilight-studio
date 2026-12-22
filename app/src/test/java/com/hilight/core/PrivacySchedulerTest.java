@@ -107,6 +107,49 @@ public final class PrivacySchedulerTest {
         assertPhase(s, 36_000, PrivacyScheduler.Phase.COOLDOWN);
     }
 
+    @Test
+    public void lostObservationStopsOutputInsteadOfLightingOnTheLastSnapshot() {
+        // Finding 5: after one camera snapshot and an outage, the old snapshot kept the rule LIT
+        // at 20 and 40 seconds with no proof the camera was still in use.
+        PrivacyScheduler s = scheduler(CAMERA_ANY);
+        PrivacyScheduler.Use camera = use(PrivacyScheduler.Activity.CAMERA, 10000, "example");
+        s.updateActive(set(camera), 0);
+        assertPhase(s, 0, PrivacyScheduler.Phase.LIT);
+
+        s.markUnavailable();
+        assertPhase(s, 1_000, PrivacyScheduler.Phase.INACTIVE);
+        assertPhase(s, 20_000, PrivacyScheduler.Phase.INACTIVE);
+        assertPhase(s, 40_000, PrivacyScheduler.Phase.INACTIVE);
+    }
+
+    @Test
+    public void recoveryKeepsTheOriginalEpisodeStartSoTheCapStillHolds() {
+        PrivacyScheduler s = scheduler(CAMERA_ANY);
+        PrivacyScheduler.Use camera = use(PrivacyScheduler.Activity.CAMERA, 10000, "example");
+        s.updateActive(set(camera), 0);
+        s.markUnavailable();
+
+        // The watcher reconnects at 40 s and the camera is still in use: same episode.
+        s.updateActive(set(camera), 40_000);
+        assertPhase(s, 40_000, PrivacyScheduler.Phase.LIT);
+        assertPhase(s, 59_999, PrivacyScheduler.Phase.COOLDOWN);
+        assertPhase(s, 60_000, PrivacyScheduler.Phase.EXHAUSTED);
+    }
+
+    @Test
+    public void recoveryWithNothingInUseEndsTheEpisode() {
+        PrivacyScheduler s = scheduler(MIC_ANY);
+        PrivacyScheduler.Use mic = use(PrivacyScheduler.Activity.MICROPHONE, 10000, "recorder");
+        s.updateActive(set(mic), 0);
+        s.markUnavailable();
+        s.updateActive(Collections.emptySet(), 30_000);
+        assertPhase(s, 30_000, PrivacyScheduler.Phase.INACTIVE);
+
+        s.updateActive(set(mic), 31_000);
+        assertPhase(s, 31_000, PrivacyScheduler.Phase.LIT);
+        assertPhase(s, 91_000, PrivacyScheduler.Phase.EXHAUSTED);
+    }
+
     private static PrivacyScheduler scheduler(PrivacyScheduler.Rule... rules) {
         PrivacyScheduler s = new PrivacyScheduler();
         s.setRules(Arrays.asList(rules));

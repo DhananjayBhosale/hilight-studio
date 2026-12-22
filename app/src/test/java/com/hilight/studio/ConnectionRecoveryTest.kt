@@ -1,6 +1,7 @@
 package com.hilight.studio
 
 import android.content.pm.PackageManager
+import com.hilight.core.RendererContract
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +48,25 @@ class ConnectionRecoveryTest {
             RootBackend.State.AVAILABLE, RootBackend.State.RUNNING, RootBackend.State.STARTING,
             RootBackend.State.REQUESTING, RootBackend.State.DENIED, RootBackend.State.CHECKING,
         ).forEach { assertFalse(it.name, shouldRecheckRootPresence(it, false, Long.MAX_VALUE / 2)) }
+    }
+
+    @Test
+    fun `unchanged root checks slow down and stop re-pushing`() {
+        // Finding 7: with no root, every check re-sent the whole state, three pushes in 13 s idle.
+        assertEquals(5_000L, rootPresenceRecheckIntervalMs(0))
+        assertEquals(10_000L, rootPresenceRecheckIntervalMs(1))
+        assertEquals(40_000L, rootPresenceRecheckIntervalMs(3))
+        assertEquals(ROOT_PRESENCE_RECHECK_MAX_MS, rootPresenceRecheckIntervalMs(4))
+        assertEquals(ROOT_PRESENCE_RECHECK_MAX_MS, rootPresenceRecheckIntervalMs(50))
+        assertFalse(shouldRecheckRootPresence(RootBackend.State.UNAVAILABLE, false, 9_999, 1))
+        assertTrue(shouldRecheckRootPresence(RootBackend.State.UNAVAILABLE, false, 10_000, 1))
+
+        val unavailable = RootBackend.State.UNAVAILABLE
+        assertFalse(rootPresenceCheckNotifies(unavailable, unavailable, explicit = false))
+        // A later grant is still discovered and reported, and the user's Retry always reports.
+        assertTrue(rootPresenceCheckNotifies(unavailable, RootBackend.State.AVAILABLE, explicit = false))
+        assertTrue(rootPresenceCheckNotifies(unavailable, unavailable, explicit = true))
+        assertTrue(rootPresenceCheckNotifies(RootBackend.State.CHECKING, unavailable, explicit = false))
     }
 
     @Test
@@ -109,5 +129,121 @@ class ConnectionRecoveryTest {
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun `a status read that overlaps the background prefetch shares its answer`() {
+        // Finding 1: the main-thread read arriving while the prefetch ran got null at once, which
+        // Store treated as an unresolved renderer and turned the LEDs off.
+        val executor = Executors.newCachedThreadPool()
+        try {
+            val call = BoundedCall<String>(executor, timeoutMs = 2_000)
+            val entered = CountDownLatch(1)
+            val finish = CountDownLatch(1)
+            val read: () -> String = {
+                entered.countDown()
+                finish.await(2, TimeUnit.SECONDS)
+                "ok"
+            }
+            val prefetch = executor.submit<Result<String>?> { call.run("binder", read) }
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            val reads = java.util.concurrent.atomic.AtomicInteger()
+            val foreground = executor.submit<Result<String>?> {
+                call.run("binder") { reads.incrementAndGet(); "second read" }
+            }
+            Thread.sleep(50)
+            finish.countDown()
+
+            assertEquals("ok", foreground.get(2, TimeUnit.SECONDS)?.getOrNull())
+            assertEquals("ok", prefetch.get(2, TimeUnit.SECONDS)?.getOrNull())
+            assertEquals("the binder was asked once", 0, reads.get())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a shared read still ends at the first caller's deadline`() {
+        val executor = Executors.newCachedThreadPool()
+        try {
+            val call = BoundedCall<String>(executor, timeoutMs = 150)
+            val release = CountDownLatch(1)
+            val entered = CountDownLatch(1)
+            val first = executor.submit<Result<String>?> {
+                call.run("binder") { entered.countDown(); release.await(); "late" }
+            }
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            Thread.sleep(100)
+            val started = System.nanoTime()
+            assertNull(call.run("binder") { "unused" })
+            val waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("joined caller waited ${waited} ms", waited < 140)
+            assertNull(first.get(2, TimeUnit.SECONDS))
+            assertTrue(call.isStuck("binder"))
+            assertFalse(call.isStuck("other binder"))
+            release.countDown()
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `launch starts one background read and never a second while it runs`() {
+        val executor = Executors.newCachedThreadPool()
+        try {
+            val call = BoundedCall<String>(executor, timeoutMs = 1_000)
+            val release = CountDownLatch(1)
+            val started = java.util.concurrent.atomic.AtomicInteger()
+            repeat(5) {
+                call.launch("binder") { started.incrementAndGet(); release.await(); "x" }
+            }
+            Thread.sleep(50)
+            assertEquals(1, started.get())
+            release.countDown()
+            Thread.sleep(50)
+            assertFalse(call.isStuck("binder"))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `held Shizuku output is replayed only to the same confirmed renderer`() {
+        val ready = HelperStatus(
+            alive = true,
+            identityResolved = true,
+            ledCount = 8,
+            owner = "shizuku",
+            rendererContractVersion = RendererContract.CONTRACT_VERSION,
+            rendererImplementationRevision = RendererContract.IMPLEMENTATION_REVISION,
+            rendererStatusSchemaVersion = RendererContract.STATUS_SCHEMA_VERSION,
+            rendererClearAlgorithmVersion = RendererContract.CLEAR_ALGORITHM_VERSION,
+            rendererReady = true,
+        )
+        fun replay(
+            current: Long? = 7,
+            active: Transport = Transport.SHIZUKU,
+            status: HelperStatus = ready,
+            busy: Boolean = false,
+            driving: Transport? = null,
+        ) = shouldReplayDeferredShizukuOutput(7, current, active, status, busy, driving)
+
+        assertTrue(replay())
+        assertFalse("a replaced binder", replay(current = 8))
+        assertFalse("no binder", replay(current = null))
+        assertFalse("another transport", replay(active = Transport.ADB))
+        assertFalse("still unresolved", replay(status = ready.copy(identityResolved = false)))
+        assertFalse("not ready", replay(status = ready.copy(rendererReady = false)))
+        assertFalse("handoff or fence", replay(busy = true))
+        assertFalse("already driving", replay(driving = Transport.SHIZUKU))
+    }
+
+    @Test
+    fun `a held deliberate start survives coalescing but not a disable`() {
+        assertTrue(coalescedArm(previousArm = true, replacementEnabled = true, replacementArm = false))
+        assertTrue(coalescedArm(previousArm = null, replacementEnabled = true, replacementArm = true))
+        assertFalse(coalescedArm(previousArm = true, replacementEnabled = false, replacementArm = false))
+        assertFalse(coalescedArm(previousArm = false, replacementEnabled = true, replacementArm = false))
+        assertFalse(coalescedArm(previousArm = null, replacementEnabled = true, replacementArm = false))
     }
 }

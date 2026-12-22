@@ -1,6 +1,7 @@
 package com.hilight.studio
 
 import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
@@ -12,7 +13,7 @@ import java.util.Locale
  * names, accounts, stable device identifiers, and logs are never inputs to this formatter.
  */
 object RendererDiagnostics {
-    const val SCHEMA_VERSION = 4
+    const val SCHEMA_VERSION = 5
 
     fun format(
         status: HelperStatus,
@@ -51,6 +52,10 @@ object RendererDiagnostics {
                 put("starting", snapshot.starting)
                 put("phase", snapshot.attempt.phase.name.lowercase(Locale.ROOT))
                 put("failure", snapshot.attempt.failure.name.lowercase(Locale.ROOT))
+                put("cleanupStep", snapshot.attempt.cleanupStep.name.lowercase(Locale.ROOT))
+                put("managers", snapshot.managers?.let { managers ->
+                    JSONArray(managers.map { it.name.lowercase(Locale.ROOT) })
+                } ?: JSONObject.NULL)
             })
         }
         shizuku?.let { snapshot ->
@@ -111,6 +116,7 @@ object RendererDiagnostics {
             put("open", status.sessionOpen)
             put("ledCount", status.ledCount)
             put("minUpdatePeriodMs", status.lightMinUpdatePeriodMs)
+            put("dutyUsedPct", status.dutyPct)
         })
         put("cleanup", JSONObject().apply {
             put("pending", status.blackClearPending)

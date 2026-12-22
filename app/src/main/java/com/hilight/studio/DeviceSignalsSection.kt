@@ -1,7 +1,7 @@
 package com.hilight.studio
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -10,12 +10,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 
 @Composable
-fun DeviceSignalsSection(store: Store, showTitle: Boolean = true) {
+fun DeviceSignalsSection(store: Store, accessNeeded: Boolean, onOpenAccess: () -> Unit) {
     val settings by store.deviceSignals.settings.collectAsStateWithLifecycle()
-    if (showTitle) SectionTitle(stringResource(R.string.device_signals_title))
+    val previewKey by store.previewKey.collectAsStateWithLifecycle()
+    val launchPreview = rememberPreviewLauncher(store)
+    // Plays the look the real signal would show now, or stops it while it plays.
+    val test: @Composable (String, Int, () -> Ambient) -> Unit = { key, durationMs, look ->
+        val playing = previewKey == key
+        SmallButton(stringResource(if (playing) R.string.common_stop else R.string.common_test)) {
+            if (playing) store.stopPreview() else launchPreview(look(), durationMs, key)
+        }
+    }
     PixelCard {
         Text(stringResource(R.string.device_signals_description), style = MaterialTheme.typography.bodySmall)
-        ToggleRow(stringResource(R.string.device_signals_charging), settings.chargingEnabled) {
+        ToggleRow(
+            stringResource(R.string.device_signals_charging), settings.chargingEnabled,
+            trailing = {
+                test(DeviceSignals.OWNER_CHARGING, DeviceSignals.SIGNAL_DURATION_MS) {
+                    chargingLook(settings, store.deviceSignals.currentBatteryPercent())
+                }
+            },
+        ) {
             store.deviceSignals.updateSettings { s -> s.copy(chargingEnabled = it) }
         }
         if (settings.chargingEnabled) {
@@ -40,19 +55,34 @@ fun DeviceSignalsSection(store: Store, showTitle: Boolean = true) {
                 }
             }
             ColorPicker(settings.chargedColor, { color -> store.deviceSignals.updateSettings { it.copy(chargedColor = color) } }, stringResource(R.string.device_signals_charged_color))
-            Text(stringResource(R.string.device_signals_full_percent, settings.fullPercent))
-            Slider(value = settings.fullPercent.toFloat(), onValueChange = { percent ->
-                store.deviceSignals.updateSettings { it.copy(fullPercent = percent.roundToInt()) }
-            }, valueRange = 1f..100f, steps = 98)
+            PixelSlider(
+                stringResource(R.string.device_signals_charged_level),
+                settings.fullPercent.toFloat(),
+                CHARGED_LEVEL_RANGE,
+                { level ->
+                    store.deviceSignals.updateSettings { it.copy(fullPercent = chargedLevelFromSlider(level)) }
+                },
+                steps = 9,
+            ) { stringResource(R.string.common_percent, it.roundToInt()) }
         }
-        ToggleRow(stringResource(R.string.device_signals_dnd), settings.dndEnabled) {
+        ToggleRow(
+            stringResource(R.string.device_signals_dnd), settings.dndEnabled,
+            trailing = {
+                test(DeviceSignals.OWNER_DND, DeviceSignals.SIGNAL_DURATION_MS) { dndSignalLook(settings) }
+            },
+        ) {
             store.deviceSignals.updateSettings { s -> s.copy(dndEnabled = it) }
         }
         if (settings.dndEnabled) {
             Text(stringResource(R.string.device_signals_dnd_description), style = MaterialTheme.typography.bodySmall)
             ColorPicker(settings.dndColor, { color -> store.deviceSignals.updateSettings { it.copy(dndColor = color) } })
         }
-        ToggleRow(stringResource(R.string.device_signals_calls), settings.callsEnabled) {
+        ToggleRow(
+            stringResource(R.string.device_signals_calls), settings.callsEnabled,
+            trailing = {
+                test(DeviceSignals.OWNER_CALL, DeviceSignals.CALL_DURATION_MS) { callSignalLook(settings) }
+            },
+        ) {
             store.deviceSignals.updateSettings { s -> s.copy(callsEnabled = it) }
         }
         if (settings.callsEnabled) {
@@ -65,6 +95,11 @@ fun DeviceSignalsSection(store: Store, showTitle: Boolean = true) {
             )
             if (settings.callPattern != Pattern.RAINBOW) {
                 ColorPicker(settings.callColor, { color -> store.deviceSignals.updateSettings { it.copy(callColor = color) } })
+            }
+        }
+        if (accessNeeded) {
+            FilledTonalButton(onClick = onOpenAccess) {
+                ButtonLabel(stringResource(R.string.setup_open_notif_access), maxLines = 2)
             }
         }
     }

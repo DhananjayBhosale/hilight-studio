@@ -31,8 +31,15 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes"
 "$JAVAC" --release 17 -nowarn -classpath "$API_JAR" -d "$OUT/classes" \
   "$ROOT"/core/src/com/hilight/core/*.java
 
-"$BT/d8" --lib "$API_JAR" --output "$OUT" "$OUT"/classes/com/hilight/core/*.class 2>&1 \
-  | grep -v "API level" || true
+# d8's own exit status decides; its "API level" notes are only filtered from the output. A pipe
+# into grep used to hide a d8 failure until mv failed with a misleading message.
+D8_LOG="$OUT/d8.log"
+D8_STATUS=0
+"$BT/d8" --lib "$API_JAR" --output "$OUT" "$OUT"/classes/com/hilight/core/*.class \
+  > "$D8_LOG" 2>&1 || D8_STATUS=$?
+grep -v "API level" "$D8_LOG" || true
+rm -f "$D8_LOG"
+[ "$D8_STATUS" -eq 0 ] || { echo "d8 failed (exit $D8_STATUS)"; exit "$D8_STATUS"; }
 
 mv "$OUT/classes.dex" "$OUT/hilight-helper.dex"
 echo "built $OUT/hilight-helper.dex"

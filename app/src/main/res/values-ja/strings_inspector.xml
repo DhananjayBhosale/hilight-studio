@@ -29,8 +29,8 @@
     <!-- The dialog frame -->
     <!-- "Notification inspector" -->
     <string name="inspector_title">通知インスペクター</string>
-    <!-- "Copy as JSON" -->
-    <string name="inspector_copy_json">JSON としてコピー</string>
+    <!-- "Copy" -->
+    <string name="inspector_copy_json">コピー</string>
     <!-- "Send" — opens the share chooser -->
     <string name="inspector_send">送信</string>
 
@@ -38,7 +38,7 @@
          travels with the exported data. 出力 is the same word the chooser title uses, so the promise
          names the very thing being sent. -->
     <!-- "Names, ids and structure only. Message text is never shown here and never exported." -->
-    <string name="inspector_privacy_note">名前、ID、構造のみで、メッセージ本文は表示も出力もされません。</string>
+    <string name="inspector_privacy_note">名前、ID、構造のみです。メッセージ本文は出力されません。タイトルには本文が含まれることがあるため、表示するまで隠れています。</string>
 
     <!-- How many notifications are listed. %1$d is the number of notifications. -->
     <!-- "The last notification HiLight saw." -->
@@ -105,10 +105,17 @@
     <!-- "HiLight app watcher" -->
     <string name="service_watcher_channel_name">HiLight のバックグラウンド監視</string>
     <!-- "HiLight Studio" — product name, not translated -->
-    <string name="service_watcher_title">HiLight Studio</string>
+    <string name="service_watcher_title">アプリのルール</string>
+    <string name="service_watcher_title_face_down">伏せモード</string>
+    <string name="service_watcher_title_both">アプリと端末の向き</string>
     <!-- "Watching for apps with light rules" — shade text, so a fragment with no full stop -->
     <string name="service_watcher_text">点灯ルールのあるアプリを監視中</string>
     <string name="service_watcher_text_face_down">端末が伏せられているか監視中</string>
-    <string name="service_watcher_text_both">点灯ルールのアプリと端末の向きを監視中</string>
+    <string name="service_watcher_text_both">アプリと端末の向きを監視中</string>
+
+    <!-- "Show titles" -->
+    <string name="inspector_show_titles">タイトルを表示</string>
+    <!-- "hidden": shown in place of a title -->
+    <string name="inspector_hidden">非表示</string>
 
 </resources>

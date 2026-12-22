@@ -14,6 +14,14 @@ class DeviceSignalsTest {
         assertEquals(Pattern.BLINK, settings.chargingPattern)
     }
 
+    @Test fun chargedLevelSliderGivesFiftyToHundredInStepsOfFive() {
+        assertEquals(50, chargedLevelFromSlider(50f))
+        assertEquals(55, chargedLevelFromSlider(55.000004f))
+        assertEquals(85, chargedLevelFromSlider(83f))
+        assertEquals(100, chargedLevelFromSlider(100f))
+        (50..100).forEach { assertEquals(0, chargedLevelFromSlider(it.toFloat()) % 5) }
+    }
+
     @Test fun callSignalKeepsOriginalPulseUntilAStyleIsChosen() {
         val settings = DeviceSignalSettings(callColor = 0xFF00FF00.toInt())
         assertEquals(Pattern.PULSE, settings.callPattern)
@@ -53,6 +61,27 @@ class DeviceSignalsTest {
             AlertSource.NOTIFICATION,
         )
         assertNull("a changed look must start a fresh alert", Bridge.renewedAlertJson(first, restyled, 2100))
+    }
+
+    /** The real signals and their Test buttons share these functions, so each must be the whole look. */
+    @Test fun testPlaysTheLookOfTheRealSignal() {
+        val style = DeviceSignalSettings(chargingPattern = Pattern.WAVE, dndColor = 0xFF123456.toInt())
+        val gauge = style.copy(chargingGauge = true)
+        listOf(0, 55, 100).forEach { percent ->
+            assertEquals(chargingSignalLook(style, percent), chargingLook(style, percent))
+            assertEquals(chargingGaugeLook(gauge, percent), chargingLook(gauge, percent))
+        }
+        assertEquals(
+            Ambient(pattern = Pattern.PULSE, color = 0xFF123456.toInt(), speedMs = 1000),
+            dndSignalLook(style),
+        )
+        // A preview and a real signal reach the renderer as the same light.
+        listOf(chargingLook(gauge, 55), dndSignalLook(style), callSignalLook(style)).forEach { look ->
+            val real = Bridge.lookAlertJson(1, look, 2000, AlertSource.NOTIFICATION)
+            val test = Bridge.lookAlertJson(1, look, 2000, AlertSource.PREVIEW)
+            real.remove("source"); test.remove("source")
+            assertEquals(real.toString(), test.toString())
+        }
     }
 
     @Test fun batteryLevelColorRunsFromRedThroughAmberToGreen() {
@@ -184,13 +213,43 @@ class DeviceSignalsTest {
         val all = NotificationManager.INTERRUPTION_FILTER_ALL
         val priority = NotificationManager.INTERRUPTION_FILTER_PRIORITY
         val unknown = NotificationManager.INTERRUPTION_FILTER_UNKNOWN
-        // Startup and listener loss must not allow the independent charging timer to light up.
+        // With no observation and no system answer, the independent charging timer must not light up.
         assertTrue(dndBlocksSignals(null))
         val observations = listOf(priority, unknown, priority, all)
         assertEquals(listOf(true, true, true, false), observations.map(::dndBlocksSignals))
         // Reconnection only restores the current state; it is not a new activation.
         assertFalse(dndWasActivated(unknown, priority))
         assertTrue(dndWasActivated(all, priority))
+    }
+
+    @Test
+    fun `before the listener reports, the system's own DND filter decides`() {
+        val all = NotificationManager.INTERRUPTION_FILTER_ALL
+        val priority = NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        val unknown = NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        // no notification access: the charging signal still works with DND off
+        assertFalse(dndBlocksSignals(null) { all })
+        assertTrue(dndBlocksSignals(null) { priority })
+        // fail closed only when even the system cannot answer
+        assertTrue(dndBlocksSignals(null) { unknown })
+        assertTrue(dndBlocksSignals(null) { null })
+        assertTrue(dndBlocksSignals(null) { throw SecurityException("no service") })
+        // a listener observation wins over the fallback
+        assertTrue(dndBlocksSignals(priority) { all })
+        assertFalse(dndBlocksSignals(all) { priority })
+    }
+
+    @Test
+    fun `after the listener disconnects, the system's own DND filter decides again`() {
+        val all = NotificationManager.INTERRUPTION_FILTER_ALL
+        val priority = NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        val unknown = NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        // onListenerDisconnected reports UNKNOWN: with DND off the charging signal keeps working
+        assertFalse(dndBlocksSignals(unknown) { all })
+        // and with DND on, or no answer at all, it still holds back
+        assertTrue(dndBlocksSignals(unknown) { priority })
+        assertTrue(dndBlocksSignals(unknown) { null })
+        assertTrue(dndBlocksSignals(unknown) { throw SecurityException("no service") })
     }
 
 }

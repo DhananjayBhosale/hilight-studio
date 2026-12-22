@@ -3,6 +3,7 @@ package com.hilight.studio
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.AppOpsManager
 import android.app.Service
 import android.app.usage.UsageStatsManager
@@ -33,7 +34,7 @@ class ForegroundWatcher : Service() {
     private var lastPkg: String? = null
     private val foreground = ForegroundAppTracker()
     private var queriedThroughMs = Long.MIN_VALUE
-    @Volatile private var forceRefresh = true
+    private var forceRefresh = true
     @Volatile private var plan = ForegroundWatchPlan(false, false)
     private lateinit var faceDownTracker: FaceDownSensorTracker
 
@@ -57,7 +58,7 @@ class ForegroundWatcher : Service() {
                 // Store is a main-thread object: every other caller mutates it from there, and its
                 // override field and file writes are not synchronized.
                 main.post {
-                    if (!stopped) {
+                    if (!stopped && plan.trackForegroundApps) {
                         val rule = pkg?.let { store.ruleFor(it, Trigger.FOREGROUND) }
                         store.setForegroundOverride(pkg?.takeIf { rule != null }, rule)
                     }
@@ -108,17 +109,23 @@ class ForegroundWatcher : Service() {
         plan = next
         startForeground(NOTIFICATION_ID, notification(next))
 
-        // syncRunning also calls start when the service already exists. Re-evaluate the same package
-        // so enabling or editing its rule cannot be ignored just because the app did not change.
-        forceRefresh = true
-        handler.removeCallbacks(tick)
-        if (next.trackForegroundApps) {
-            handler.post(tick)
-        } else if (prior.trackForegroundApps) {
-            foreground.clear()
-            lastPkg = null
-            queriedThroughMs = Long.MIN_VALUE
-            main.post { if (!stopped) store.setForegroundOverride(null, null) }
+        if (prior.trackForegroundApps && !next.trackForegroundApps) {
+            store.setForegroundOverride(null, null)
+        }
+        // Run behind any in-flight tick so its successor is removed too.
+        handler.post {
+            if (stopped) return@post
+            handler.removeCallbacks(tick)
+            // syncRunning also calls start when the service already exists. Re-evaluate the same
+            // package so enabling or editing its rule cannot be ignored just because the app did not change.
+            forceRefresh = true
+            if (next.trackForegroundApps) {
+                handler.post(tick)
+            } else {
+                foreground.clear()
+                lastPkg = null
+                queriedThroughMs = Long.MIN_VALUE
+            }
         }
 
         if (prior.trackFaceDown != next.trackFaceDown) {
@@ -182,18 +189,34 @@ class ForegroundWatcher : Service() {
                 NotificationManager.IMPORTANCE_MIN,
             )
         )
+        val both = plan.trackForegroundApps && plan.trackFaceDown
+        val title = getString(
+            when {
+                both -> R.string.service_watcher_title_both
+                plan.trackFaceDown -> R.string.service_watcher_title_face_down
+                else -> R.string.service_watcher_title
+            }
+        )
+        val text = getString(
+            when {
+                both -> R.string.service_watcher_text_both
+                plan.trackFaceDown -> R.string.service_watcher_text_face_down
+                else -> R.string.service_watcher_text
+            }
+        )
+        // A tap on an ongoing notice should lead somewhere: Setup, the same as the Shizuku notice.
+        val open = PendingIntent.getActivity(
+            this,
+            NOTIFICATION_ID,
+            Intent(this, MainActivity::class.java).setAction(OPEN_SETUP_ACTION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return Notification.Builder(this, CHANNEL)
-            .setContentTitle(getString(R.string.service_watcher_title))
-            .setContentText(
-                getString(
-                    when {
-                        plan.trackForegroundApps && plan.trackFaceDown ->
-                            R.string.service_watcher_text_both
-                        plan.trackFaceDown -> R.string.service_watcher_text_face_down
-                        else -> R.string.service_watcher_text
-                    }
-                )
-            )
+            .setContentIntent(open)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setSmallIcon(R.drawable.hilight_logo)
             .setOngoing(true)
             .build()

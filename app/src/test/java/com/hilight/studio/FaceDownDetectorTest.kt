@@ -77,4 +77,23 @@ class FaceDownDetectorTest {
         assertFalse(isFaceDownWatchdogStale(0, 0, 20_000))
         assertFalse(isFaceDownWatchdogStale(20_000, 0, 19_999))
     }
+
+    @Test
+    fun `batched samples keep their own times`() {
+        // C-11: with batching, samples arrive together; the 400 ms settling window needs when each
+        // one was taken.
+        assertEquals(9_000L, faceDownSampleElapsedMs(9_000_000_000L, 10_000_000_000L, 10_000L))
+        // A timestamp on another clock base falls back to arrival time.
+        assertEquals(10_000L, faceDownSampleElapsedMs(99_000_000_000L, 10_000_000_000L, 10_000L))
+        assertEquals(10_000L, faceDownSampleElapsedMs(1L, 10_000_000_000L, 10_000L))
+    }
+
+    @Test
+    fun `batching is requested only from a sensor with a FIFO to hold the batch`() {
+        // OBS-10: the Pixel's fused gravity sensor has no FIFO, and asking it for 1.5 s batches
+        // failed with BAD_VALUE on every start.
+        assertEquals(0, faceDownReportLatencyUs(0))
+        assertEquals(FACE_DOWN_MAX_REPORT_LATENCY_US, faceDownReportLatencyUs(300))
+        assertEquals(1_500_000, FACE_DOWN_MAX_REPORT_LATENCY_US)
+    }
 }

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
 import com.hilight.core.IHiLightService
@@ -140,12 +141,30 @@ internal fun shizukuPeekAction(
     else -> ShizukuPeekAction.CREATE_ONCE
 }
 
+/**
+ * A fence left by a failed peek or bind that never produced a binder (N-2). With no renderer tracked
+ * and nothing in flight, a fresh no-create peek that finds no service is proof nothing is running.
+ */
+internal fun canRepeekUnboundShizukuFence(
+    fenced: Boolean,
+    rendererTracked: Boolean,
+    attemptOrExitInFlight: Boolean,
+): Boolean = fenced && !rendererTracked && !attemptOrExitInFlight
+
 /** A late callback may validate only when it still belongs to an intended peek/create attempt. */
 internal fun shouldRemoveLateShizukuCandidate(
     disconnectRequested: Boolean,
     ownershipFenced: Boolean,
     expectedPeekOrCreateCallback: Boolean,
 ): Boolean = disconnectRequested || (ownershipFenced && !expectedPeekOrCreateCallback)
+
+/**
+ * Renderers the fence's safe idle goes to (review 4 #2): the rejected one and the live primary,
+ * each once. Before, only the rejected one got it, so a primary fenced because an unexpected
+ * second service appeared kept showing its last output and missed a switch-off.
+ */
+internal fun <T : Any> safeIdleTargets(incompatible: T?, primary: T?): List<T> =
+    listOfNotNull(incompatible, primary).distinct()
 
 /** Renderer A can release ownership only after A and every quarantined renderer are exactly dead. */
 internal fun <T> canCompleteTrackedShizukuExit(
@@ -261,6 +280,12 @@ interface Backend {
     val transport: Transport
     fun push(json: String)
     fun status(): HelperStatus
+
+    /**
+     * [status] for the hot paths (every push and the UI poll): may answer from a read made a moment
+     * ago instead of reading again on the main thread (finding 6). Lifecycle fences use [status].
+     */
+    fun cachedStatus(): HelperStatus = status()
 }
 
 /**
@@ -277,32 +302,42 @@ class AdbBackend(private val ctx: Context) : Backend {
         Bridge.writeState(ctx, safeAdbPush(json, status()).json)
     }
 
-    override fun status(): HelperStatus {
-        val status = Bridge.readStatus(ctx)
-        return if (!status.alive || status.owner == "adb") status
+    override fun status(): HelperStatus = own(Bridge.readStatus(ctx))
+
+    override fun cachedStatus(): HelperStatus =
+        own(Bridge.readStatus(ctx, Bridge.STATUS_REUSE_MS))
+
+    private fun own(status: HelperStatus): HelperStatus =
+        if (!status.alive || status.owner == "adb") status
         else HelperStatus(alive = false, owner = "adb")
-    }
 }
 
 /**
- * Runs a blocking call on [executor] and waits at most [timeoutMs] for it. While a call for the same
- * [key][run] is still running, the caller is told at once that it is late, so a stuck binder costs
- * one timeout rather than one per poll. A call for a different key (a rebound service) is never held
- * up by an old stuck one; [executor] must be able to run them side by side.
+ * Runs a blocking call on [executor] and waits at most [timeoutMs] from the call's start for it.
+ *
+ * A caller that arrives while a call for the same [key][run] is still running shares that call: it
+ * waits for the same answer up to the same deadline (finding 1). Reporting it late at once made a
+ * status poll that overlapped the background prefetch look like an unresolved renderer, and Store
+ * then turned a healthy renderer dark. Once a call has run past its deadline it is stuck, and every
+ * caller is told at once, so a stuck binder costs one timeout rather than one per poll. A call for a
+ * different key (a rebound service) is never held up by an old stuck one; [executor] must be able
+ * to run them side by side.
  */
-internal class BoundedCall<T>(private val executor: ExecutorService, private val timeoutMs: Long) {
+internal class BoundedCall<T>(
+    private val executor: ExecutorService,
+    private val timeoutMs: Long,
+    private val nanoTime: () -> Long = System::nanoTime,
+) {
     private var inFlight: Future<T>? = null
     private var inFlightKey: Any? = null
+    private var inFlightDeadlineNs = 0L
 
-    /** The call's outcome, or null when it didn't finish in time or an earlier call still runs. */
+    /** The call's outcome, or null when it didn't finish in time. */
     fun run(key: Any? = null, block: () -> T): Result<T>? {
-        val future = synchronized(this) {
-            if (inFlight?.isDone == false && inFlightKey == key) return null
-            inFlightKey = key
-            executor.submit(Callable(block)).also { inFlight = it }
-        }
+        val (future, deadlineNs) = startOrJoin(key, block) ?: return null
         return try {
-            Result.success(future.get(timeoutMs, TimeUnit.MILLISECONDS))
+            val waitNs = (deadlineNs - nanoTime()).coerceAtLeast(0L)
+            Result.success(future.get(waitNs, TimeUnit.NANOSECONDS))
         } catch (_: TimeoutException) {
             null
         } catch (e: ExecutionException) {
@@ -312,6 +347,30 @@ internal class BoundedCall<T>(private val executor: ExecutorService, private val
             null
         }
     }
+
+    /** Starts a call for [key] unless one is already running, without waiting for it. */
+    fun launch(key: Any?, block: () -> T) {
+        startOrJoin(key, block)
+    }
+
+    /** True while a call for [key] has run past its deadline without finishing. */
+    fun isStuck(key: Any?): Boolean = synchronized(this) {
+        inFlightKey == key && inFlight?.isDone == false && nanoTime() - inFlightDeadlineNs >= 0
+    }
+
+    private fun startOrJoin(key: Any?, block: () -> T): Pair<Future<T>, Long>? =
+        synchronized(this) {
+            val current = inFlight
+            if (current != null && !current.isDone && inFlightKey == key) {
+                if (nanoTime() - inFlightDeadlineNs >= 0) return null
+                return current to inFlightDeadlineNs
+            }
+            val started = executor.submit(Callable(block))
+            inFlight = started
+            inFlightKey = key
+            inFlightDeadlineNs = nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            started to inFlightDeadlineNs
+        }
 }
 
 /**
@@ -320,6 +379,82 @@ internal class BoundedCall<T>(private val executor: ExecutorService, private val
  * Shizuku itself is started once per boot by the user, either from on-device wireless debugging (no
  * computer needed) or from adb.
  */
+/** The Shizuku renderer's status answer as a [HelperStatus]; [binderAlive] from the binder. */
+internal fun shizukuHelperStatusFromJson(o: JSONObject, binderAlive: Boolean): HelperStatus =
+    runCatching {
+        HelperStatus(
+            alive = binderAlive,
+            identityResolved = isCompleteShizukuRendererStatus(o),
+            ageMs = 0,
+            pid = o.optInt("pid", -1),
+            uid = o.optInt("uid", -1),
+            owner = "shizuku",
+            ledCount = o.optInt("ledCount", 0),
+            sessionOpen = o.optBoolean("session", false),
+            blackClearPending = o.optBoolean("blackClearPending", false),
+            blackClearTerminal = o.optBoolean("blackClearTerminal", false),
+            blackClearResult = o.optString("blackClearResult", "not_requested"),
+            blackClearAttemptResult = o.optString(
+                "blackClearAttemptResult",
+                "not_requested",
+            ),
+            blackClearStage = o.optString("blackClearStage", "idle"),
+            blackClearTimestampElapsedMs = o.optLong("blackClearTimestampElapsedMs", 0),
+            blackClearCycleId = o.optLong("blackClearCycleId", 0),
+            blackClearCycleSource = o.optString("blackClearCycleSource", "automatic"),
+            blackClearAttemptsUsed = o.optInt("blackClearAttemptsUsed", 0),
+            blackClearAttemptsRemaining = o.optInt("blackClearAttemptsRemaining", 0),
+            blackClearStopAttemptAvailable = o.optBoolean(
+                "blackClearStopAttemptAvailable",
+                false,
+            ),
+            blackClearCloseFailures = o.optInt("blackClearCloseFailures", 0),
+            blackClearUnreleasedFatal = o.optBoolean(
+                "blackClearUnreleasedFatal",
+                false,
+            ),
+            lightMinUpdatePeriodMs = o.optLong("lightMinUpdatePeriodMs", 0),
+            blackClearStrategy = o.optString("blackClearStrategy", "unknown"),
+            blackClearStrategyVersion = o.optInt("blackClearStrategyVersion", 0),
+            rendererVersionCode = o.optInt("rendererVersionCode", -1),
+            rendererVersionName = o.optString("rendererVersionName", ""),
+            rendererContractVersion = o.optInt("rendererContractVersion", -1),
+            rendererImplementationRevision = o.optInt("rendererImplementationRevision", -1),
+            rendererStatusSchemaVersion = o.optInt(
+                "rendererStatusSchemaVersion",
+                o.optInt("version", -1),
+            ),
+            rendererClearAlgorithmVersion = o.optInt("rendererClearAlgorithmVersion", -1),
+            rendererServiceVersion = o.optInt("rendererServiceVersion", -1),
+            rendererReady = o.optBoolean("rendererReady", false),
+            mode = o.optString("mode", "-"),
+            ambientRemainingMs = o.optLong("ambientRemainingMs", 0),
+            ambientHeld = o.optBoolean("ambientHeld", false),
+            resting = o.optBoolean("resting", false),
+            dutyPct = o.optInt("dutyPct", 0),
+            appliedStateRevision = o.optLong("appliedStateRevision", 0),
+            receivedStateRevision = o.optLong(
+                "receivedStateRevision",
+                o.optLong("appliedStateRevision", 0),
+            ),
+            settledStateRevision = o.optLong("settledStateRevision", 0),
+            releasedStateRevision = o.optLong("releasedStateRevision", 0),
+            lastSeenManualBlackClearRequestId = o.optLong(
+                "lastSeenManualBlackClearRequestId",
+                0,
+            ),
+            lastAcceptedManualBlackClearRequestId = o.optLong(
+                "lastAcceptedManualBlackClearRequestId",
+                0,
+            ),
+            privacyObserverEnabled = o.optBoolean("privacyObserverEnabled", false),
+            privacyObserverState = o.optString("privacyObserverState", "stopped"),
+            privacyPhase = o.optString("privacyPhase", "inactive"),
+        )
+    }.getOrDefault(
+        HelperStatus(alive = binderAlive, identityResolved = false, owner = "shizuku"),
+    )
+
 class ShizukuBackend(private val ctx: Context) : Backend {
 
     enum class State { NOT_INSTALLED, NOT_RUNNING, NEEDS_PERMISSION, CONNECTING, CONNECTED, FAILED }
@@ -331,7 +466,8 @@ class ShizukuBackend(private val ctx: Context) : Backend {
     private val main = Handler(Looper.getMainLooper())
     private val reconnect = ShizukuReconnectQueue { main.post(it) }
 
-    private var service: IHiLightService? = null
+    // Volatile: prefetchStatus reads these two from a background thread; only main writes them.
+    @Volatile private var service: IHiLightService? = null
     /** Raw text from a failure. Comes from the framework, so it is not translated. */
     private var lastError: String? = null
 
@@ -386,19 +522,18 @@ class ShizukuBackend(private val ctx: Context) : Backend {
      * after its engine lock frees. Reading off-thread with a bound keeps a slow or stuck renderer
      * from freezing the app.
      */
-    private val statusRead = BoundedCall<String>(
-        Executors.newCachedThreadPool { r ->
-            Thread(r, "hilight-shizuku-status").apply { isDaemon = true }
-        },
-        STATUS_READ_TIMEOUT_MS,
-    )
+    private val statusThreads = Executors.newCachedThreadPool { r ->
+        Thread(r, "hilight-shizuku-status").apply { isDaemon = true }
+    }
+    private val statusRead = BoundedCall<String>(statusThreads, STATUS_READ_TIMEOUT_MS)
+    private val connectCheck = BoundedCall<String>(statusThreads, CONNECT_CHECK_TIMEOUT_MS)
 
     /**
      * A rejected daemon may still own a visible framework session until its binder is confirmed
      * disconnected. Keep both the binder and its last status so FAILED cannot be mistaken for safe
      * fallback availability.
      */
-    private var incompatibleService: IHiLightService? = null
+    @Volatile private var incompatibleService: IHiLightService? = null
     private var incompatibleStatus: JSONObject? = null
     private val _unresolvedIncompatibleRenderer = MutableStateFlow(false)
     val unresolvedIncompatibleRenderer: StateFlow<Boolean> =
@@ -562,7 +697,7 @@ class ShizukuBackend(private val ctx: Context) : Backend {
             val buildLabel = if (rendererBuild >= 0) "$rendererName ($rendererBuild)" else "unknown"
             Log.i(
                 TAG,
-                "user service connected, ${runCatching { service?.ledCount() }.getOrNull()} LEDs, " +
+                "user service connected, ${rendererStatus.optInt("ledCount", -1)} LEDs, " +
                     "renderer build=$buildLabel, app build=${BuildConfig.VERSION_NAME} " +
                     "(${BuildConfig.VERSION_CODE}), renderer service=$expectedServiceVersion",
             )
@@ -600,11 +735,46 @@ class ShizukuBackend(private val ctx: Context) : Backend {
         true
     }.getOrDefault(false)
 
+    /**
+     * The user's Retry. Also clears a fence that holds no renderer (N-2): every other path returns
+     * early while fenced, so before this only restarting the app could clear it.
+     */
+    fun retry() {
+        val unbound = canRepeekUnboundShizukuFence(
+            fenced = _unresolvedIncompatibleRenderer.value,
+            rendererTracked = service != null || incompatibleService != null ||
+                releaseTerminationBinder != null || quarantinedServices.isNotEmpty() ||
+                untrackableCandidatePresent,
+            attemptOrExitInFlight = connectionAttemptActive || awaitingCompatibilityDisconnect ||
+                normalExitPending || managerDeathExitPending || startupRemovalPending,
+        )
+        if (unbound && runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
+            // An existing service answers through the connection callback, which removes it as an
+            // unexpected candidate while the fence stays up. Only proven absence clears it here.
+            val peek = runCatching { Shizuku.peekUserService(args, connection) }.getOrNull()
+            if (peek != null && peek < 0) {
+                Log.i(TAG, "no Shizuku renderer exists; clearing the unbound ownership fence")
+                _unresolvedIncompatibleRenderer.value = false
+                lastError = null
+                lastErrorRes = null
+                _state.value = State.NOT_RUNNING
+                onAvailabilityChanged?.invoke()
+            }
+        }
+        refresh()
+    }
+
     /** Re-evaluates availability, and connects when it can be done without user interaction. */
     fun refresh() {
         if (_unresolvedIncompatibleRenderer.value || releaseTerminationBinder != null) return
         service?.let { current ->
-            if (current.asBinder().pingBinder()) return
+            // A complete status answer in the last second already proves the binder answers; the
+            // poll's refresh then skips another transaction on main (review 3 #9).
+            val binder = current.asBinder()
+            // A background ping in that second counts the same way (review 3 #9, still open in review 4).
+            if ((answeredRecently(binder) || pingedRecently(binder)) && binder.isBinderAlive ||
+                binder.pingBinder()
+            ) return
             // A failed ping is not a confirmed process exit. Preserve the binder as an ownership
             // fence and remove it before attempting any replacement.
             service = null
@@ -816,6 +986,9 @@ class ShizukuBackend(private val ctx: Context) : Backend {
     }
 
     /** Stable identity Store records alongside a Shizuku source before beginning a handoff. */
+    /** True while any renderer of [generation] is still tracked (not yet proved dead). */
+    fun isTrackingGeneration(generation: Long): Boolean = binderGenerations.containsValue(generation)
+
     fun currentConnectionGeneration(): Long {
         val binder = service?.asBinder() ?: incompatibleService?.asBinder()
             ?: releaseTerminationBinder ?: return 0L
@@ -907,18 +1080,39 @@ class ShizukuBackend(private val ctx: Context) : Backend {
         return true
     }
 
-    /** A stayed compatible and live while unexpected B was destroyed; restore A only after B dies. */
+    /** Brings back a primary that outlived a quarantine (review 5 #3). */
+    private val primaryRestore = PrimaryRestoreRecheck<IBinder>(
+        onMain = { delayMs, task -> main.postDelayed(task, delayMs) },
+        offMain = { task -> statusThreads.execute(task) },
+    )
+
+    /**
+     * A stayed compatible and live while unexpected B was destroyed; restore A only after B dies.
+     * The liveness ping runs off main and a failed one is retried, never taken as A's exit; A is
+     * restored only if, at that moment, it is still the same tracked primary with nothing else in
+     * the way (review 5 #3).
+     */
     private fun restoreActiveServiceAfterQuarantine() {
-        if (quarantinedServices.isNotEmpty() || untrackableCandidatePresent ||
-            releaseTerminationBinder != null || incompatibleService != null ||
-            startupRemovalPending || connectionRemovalTombstone
-        ) return
-        val current = service ?: return
-        val binder = current.asBinder()
-        if (binder in confirmedDeadBinders || !binder.pingBinder()) return
-        _unresolvedIncompatibleRenderer.value = false
-        _state.value = State.CONNECTED
-        onAvailabilityChanged?.invoke()
+        val binder = service?.asBinder() ?: return
+        val generation = binderGenerations[binder] ?: return
+        val eligible = {
+            quarantinedServices.isEmpty() && !untrackableCandidatePresent &&
+                releaseTerminationBinder == null && incompatibleService == null &&
+                !startupRemovalPending && !connectionRemovalTombstone &&
+                service?.asBinder() == binder && binder !in confirmedDeadBinders &&
+                binderGenerations[binder] == generation
+        }
+        if (!eligible()) return
+        primaryRestore.begin(
+            key = binder,
+            generation = generation,
+            ping = { binder.pingBinder() },
+            eligible = eligible,
+        ) {
+            _unresolvedIncompatibleRenderer.value = false
+            _state.value = State.CONNECTED
+            onAvailabilityChanged?.invoke()
+        }
     }
 
     private fun exactExitFor(binder: IBinder): ShizukuServiceExit {
@@ -927,7 +1121,7 @@ class ShizukuBackend(private val ctx: Context) : Backend {
             lastCompleteStatusBinder == binder -> lastCompleteStatus
             else -> null
         }
-        val status = raw?.let { helperStatusFromJson(it, binderAlive = false) }
+        val status = raw?.let { shizukuHelperStatusFromJson(it, binderAlive = false) }
             ?: HelperStatus(
                 alive = false,
                 identityResolved = false,
@@ -951,11 +1145,18 @@ class ShizukuBackend(private val ctx: Context) : Backend {
 
     private data class RendererCheck(val status: JSONObject?, val failure: String?)
 
-    /** Reads and validates identity before the renderer can receive pending LED state. */
+    /**
+     * Reads and validates identity before the renderer can receive pending LED state. Bounded: a
+     * renderer that cannot answer is treated like one that failed (finding 6), instead of holding
+     * the main thread on its binder.
+     */
     private fun checkRenderer(candidate: IHiLightService): RendererCheck {
-        val raw = runCatching { candidate.status() }.getOrElse {
-            return RendererCheck(null, "renderer status failed: ${it.javaClass.simpleName}")
-        }
+        val binder = candidate.asBinder()
+        val raw = connectCheck.run(binder, statusReadFor(candidate, binder))
+            ?.getOrElse {
+                return RendererCheck(null, "renderer status failed: ${it.javaClass.simpleName}")
+            }
+            ?: return RendererCheck(null, "renderer status timed out")
         val status = runCatching { JSONObject(raw) }.getOrElse {
             return RendererCheck(null, "renderer status was not valid JSON")
         }
@@ -1084,7 +1285,7 @@ class ShizukuBackend(private val ctx: Context) : Backend {
         val revision = if (lastRevision == Long.MAX_VALUE) lastRevision else lastRevision + 1L
         val idle = Bridge.incompatibleRendererSafeIdleJson(revision)
         pending = idle
-        runCatching { candidate.setState(idle) }.onFailure {
+        sendState(candidate, idle) {
             Log.w(TAG, "best-effort safe idle push failed", it)
         }
     }
@@ -1481,11 +1682,14 @@ class ShizukuBackend(private val ctx: Context) : Backend {
             return
         }
         pending = json
-        val rejected = incompatibleService.takeIf {
-            _unresolvedIncompatibleRenderer.value
-        } ?: return
-        runCatching { rejected.setState(json) }.onFailure {
-            Log.w(TAG, "best-effort idle push to incompatible renderer failed", it)
+        if (!_unresolvedIncompatibleRenderer.value) return
+        // Every tracked renderer that may still hold output goes dark: the rejected one, and a
+        // live primary whose ownership is fenced only because an unexpected second service
+        // appeared (review 4 #2). Quarantined candidates got their own idle when they arrived.
+        for (target in safeIdleTargets(incompatibleService, service)) {
+            sendState(target, json) {
+                Log.w(TAG, "best-effort idle push to a fenced renderer failed", it)
+            }
         }
     }
 
@@ -1495,10 +1699,22 @@ class ShizukuBackend(private val ctx: Context) : Backend {
     /** Untranslated text straight from the failure, when there is any. */
     fun errorText(): String? = lastError
 
+    /**
+     * Sends [json] to [target] off the main thread (C-4). Keyed by binder, so a safe idle sent to a
+     * renderer replaces any older visible document still waiting for it. [onFailure] runs on main.
+     */
+    private fun sendState(target: IHiLightService, json: String, onFailure: (Throwable) -> Unit) {
+        LatestWinsQueue.pushes.submit(target.asBinder(), json) { doc ->
+            runCatching { target.setState(doc) }.onFailure { main.post { onFailure(it) } }
+        }
+    }
+
     override fun push(json: String) {
         pending = json
         val s = service ?: return
-        runCatching { s.setState(json) }.onFailure {
+        sendState(s, json) {
+            // A rebind or another failure may already have replaced this service.
+            if (service !== s) return@sendState
             Log.w(TAG, "setState failed", it)
             service = null
             incompatibleService = s
@@ -1514,11 +1730,103 @@ class ShizukuBackend(private val ctx: Context) : Backend {
         }
     }
 
-    override fun status(): HelperStatus {
+    /** The newest finished status read for one binder, from whichever thread made it. */
+    private class StatusRead(val binder: IBinder, val read: Result<String>, val atMs: Long)
+
+    @Volatile private var lastRead: StatusRead? = null
+
+    /**
+     * Called on main after any status read finishes, so Store can act on an answer it was waiting
+     * for (a deferred output, finding 1) without a poll.
+     */
+    var onStatusRead: (() -> Unit)? = null
+
+    /** Complete status answers received so far, from any binder; Store compares counts. */
+    private val completeReads = java.util.concurrent.atomic.AtomicLong()
+
+    fun completeReadCount(): Long = completeReads.get()
+
+    /**
+     * The bounded read, recording its answer even when the caller stopped waiting for it. Only a
+     * complete answer counts as a read and tells Store (finding 3 of review 2): a failed or partial
+     * call must never confirm a renderer through the last good sample.
+     */
+    private fun statusReadFor(s: IHiLightService, binder: IBinder): () -> String = {
+        val raw = runCatching { s.status() }
+        lastRead = StatusRead(binder, raw, SystemClock.elapsedRealtime())
+        val complete = raw.getOrNull()?.let { text ->
+            runCatching { isCompleteShizukuRendererStatus(JSONObject(text)) }.getOrDefault(false)
+        } == true
+        if (complete) {
+            completeReads.incrementAndGet()
+            main.post { onStatusRead?.invoke() }
+        }
+        raw.getOrThrow()
+    }
+
+    /**
+     * Waits for the renderer's status on the calling background thread, so the main-thread poll
+     * that follows uses the answer instead of waiting up to [STATUS_READ_TIMEOUT_MS] itself (N-13).
+     * Only the bounded call runs here; every cached field is still written by [status] on main.
+     */
+    fun prefetchStatus() {
+        val s = service ?: incompatibleService ?: return
+        val binder = s.asBinder()
+        statusRead.run(binder, statusReadFor(s, binder))
+        // Without a fresh answer, the poll's refresh would ping on main; ping here instead, off
+        // main, and let it use this result (review 3 #9, still open in review 4).
+        if (!answeredRecently(binder)) {
+            val alive = runCatching { binder.pingBinder() }.getOrDefault(false)
+            lastPing = Ping(binder, alive, SystemClock.elapsedRealtime())
+        }
+    }
+
+    /** The newest background liveness check of one binder. */
+    private class Ping(val binder: IBinder, val alive: Boolean, val atMs: Long)
+
+    @Volatile private var lastPing: Ping? = null
+
+    /** A background ping of [binder] in the last [STATUS_FRESH_MS] answered. */
+    private fun pingedRecently(binder: IBinder): Boolean {
+        val last = lastPing ?: return false
+        return last.binder == binder && last.alive &&
+            SystemClock.elapsedRealtime() - last.atMs in 0..STATUS_FRESH_MS
+    }
+
+    /** A fresh read, sharing one already in flight for this binder. Used by lifecycle fences. */
+    override fun status(): HelperStatus = statusFor(useRecent = false)
+
+    /**
+     * A read from the last [STATUS_FRESH_MS] is used as is. An older one, up to
+     * [STATUS_REUSE_MAX_MS], is used while a background read replaces it, unless the renderer is
+     * stuck on a read that already ran out of time. Only with nothing recent does main wait.
+     */
+    override fun cachedStatus(): HelperStatus = statusFor(useRecent = true)
+
+    private fun answeredRecently(binder: IBinder): Boolean {
+        val last = lastRead ?: return false
+        return last.binder == binder && last.read.isSuccess &&
+            SystemClock.elapsedRealtime() - last.atMs in 0..STATUS_FRESH_MS
+    }
+
+    private fun recentRead(s: IHiLightService, binder: IBinder): Result<String>? {
+        val last = lastRead?.takeIf { it.binder == binder } ?: return null
+        val age = SystemClock.elapsedRealtime() - last.atMs
+        if (age in 0..STATUS_FRESH_MS) return last.read
+        if (age !in 0..STATUS_REUSE_MAX_MS || statusRead.isStuck(binder)) return null
+        statusRead.launch(binder, statusReadFor(s, binder))
+        return last.read
+    }
+
+    private fun statusFor(useRecent: Boolean): HelperStatus {
         val s = service ?: incompatibleService ?: return HelperStatus(alive = false)
         val binder = s.asBinder()
-        val binderAlive = binder.pingBinder()
-        val read = statusRead.run(binder) { s.status() }
+        // The hot path only asks whether death was already reported (no transaction); lifecycle
+        // fences still ping (finding 9 of review 2).
+        val binderAlive = if (useRecent) binder.isBinderAlive else binder.pingBinder()
+        val recent = if (useRecent) recentRead(s, binder) else null
+        val read = recent
+            ?: statusRead.run(binder, statusReadFor(s, binder))
             ?: return lateStatus(s, binder, binderAlive)
         val liveStatus = read.mapCatching { JSONObject(it) }.getOrNull()
         val o = if (s === service) {
@@ -1535,9 +1843,13 @@ class ShizukuBackend(private val ctx: Context) : Backend {
         } else {
             incompatibleStatus ?: liveStatus
         }
-        return if (o == null) {
-            HelperStatus(alive = binderAlive, identityResolved = false, owner = "shizuku")
-        } else helperStatusFromJson(o, binderAlive)
+        val liveComplete = liveStatus != null && isCompleteShizukuRendererStatus(liveStatus)
+        return when {
+            o == null -> HelperStatus(alive = binderAlive, identityResolved = false, owner = "shizuku")
+            // A failed or partial read keeps the last identity for fencing but proves nothing now.
+            !liveComplete -> shizukuHelperStatusFromJson(o, binderAlive).copy(identityResolved = false)
+            else -> shizukuHelperStatusFromJson(o, binderAlive)
+        }
     }
 
     /**
@@ -1549,84 +1861,9 @@ class ShizukuBackend(private val ctx: Context) : Backend {
             lastCompleteStatus.takeIf { lastCompleteStatusBinder == binder }
         } else incompatibleStatus
         Log.w(TAG, "Renderer status read timed out")
-        return cached?.let { helperStatusFromJson(it, binderAlive).copy(identityResolved = false) }
+        return cached?.let { shizukuHelperStatusFromJson(it, binderAlive).copy(identityResolved = false) }
             ?: HelperStatus(alive = binderAlive, identityResolved = false, owner = "shizuku")
     }
-
-    private fun helperStatusFromJson(o: JSONObject, binderAlive: Boolean): HelperStatus =
-        runCatching {
-            HelperStatus(
-                alive = binderAlive,
-                identityResolved = isCompleteShizukuRendererStatus(o),
-                ageMs = 0,
-                pid = o.optInt("pid", -1),
-                uid = o.optInt("uid", -1),
-                owner = "shizuku",
-                ledCount = o.optInt("ledCount", 0),
-                sessionOpen = o.optBoolean("session", false),
-                blackClearPending = o.optBoolean("blackClearPending", false),
-                blackClearTerminal = o.optBoolean("blackClearTerminal", false),
-                blackClearResult = o.optString("blackClearResult", "not_requested"),
-                blackClearAttemptResult = o.optString(
-                    "blackClearAttemptResult",
-                    "not_requested",
-                ),
-                blackClearStage = o.optString("blackClearStage", "idle"),
-                blackClearTimestampElapsedMs = o.optLong("blackClearTimestampElapsedMs", 0),
-                blackClearCycleId = o.optLong("blackClearCycleId", 0),
-                blackClearCycleSource = o.optString("blackClearCycleSource", "automatic"),
-                blackClearAttemptsUsed = o.optInt("blackClearAttemptsUsed", 0),
-                blackClearAttemptsRemaining = o.optInt("blackClearAttemptsRemaining", 0),
-                blackClearStopAttemptAvailable = o.optBoolean(
-                    "blackClearStopAttemptAvailable",
-                    false,
-                ),
-                blackClearCloseFailures = o.optInt("blackClearCloseFailures", 0),
-                blackClearUnreleasedFatal = o.optBoolean(
-                    "blackClearUnreleasedFatal",
-                    false,
-                ),
-                lightMinUpdatePeriodMs = o.optLong("lightMinUpdatePeriodMs", 0),
-                blackClearStrategy = o.optString("blackClearStrategy", "unknown"),
-                blackClearStrategyVersion = o.optInt("blackClearStrategyVersion", 0),
-                rendererVersionCode = o.optInt("rendererVersionCode", -1),
-                rendererVersionName = o.optString("rendererVersionName", ""),
-                rendererContractVersion = o.optInt("rendererContractVersion", -1),
-                rendererImplementationRevision = o.optInt("rendererImplementationRevision", -1),
-                rendererStatusSchemaVersion = o.optInt(
-                    "rendererStatusSchemaVersion",
-                    o.optInt("version", -1),
-                ),
-                rendererClearAlgorithmVersion = o.optInt("rendererClearAlgorithmVersion", -1),
-                rendererServiceVersion = o.optInt("rendererServiceVersion", -1),
-                rendererReady = o.optBoolean("rendererReady", false),
-                mode = o.optString("mode", "-"),
-                ambientRemainingMs = o.optLong("ambientRemainingMs", 0),
-                ambientHeld = o.optBoolean("ambientHeld", false),
-                resting = o.optBoolean("resting", false),
-                dutyPct = o.optInt("dutyPct", 0),
-                appliedStateRevision = o.optLong("appliedStateRevision", 0),
-                receivedStateRevision = o.optLong(
-                    "receivedStateRevision",
-                    o.optLong("appliedStateRevision", 0),
-                ),
-                settledStateRevision = o.optLong("settledStateRevision", 0),
-                releasedStateRevision = o.optLong("releasedStateRevision", 0),
-                lastSeenManualBlackClearRequestId = o.optLong(
-                    "lastSeenManualBlackClearRequestId",
-                    0,
-                ),
-                lastAcceptedManualBlackClearRequestId = o.optLong(
-                    "lastAcceptedManualBlackClearRequestId",
-                    0,
-                ),
-                privacyObserverEnabled = o.optBoolean("privacyObserverEnabled", false),
-                privacyObserverState = o.optString("privacyObserverState", "stopped"),
-                privacyPhase = o.optString("privacyPhase", "inactive"),
-            )
-        }.getOrDefault(
-            HelperStatus(alive = binderAlive, identityResolved = false, owner = "shizuku"),
-        )
 
     companion object {
         const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
@@ -1635,6 +1872,12 @@ class ShizukuBackend(private val ctx: Context) : Backend {
         internal const val PEEK_CALLBACK_TIMEOUT_MS = 4_000L
         /** Well above one black-clear settle step (250 ms), far below an ANR. */
         internal const val STATUS_READ_TIMEOUT_MS = 1_000L
+        /** A status read this recent answers [cachedStatus] without another read. */
+        internal const val STATUS_FRESH_MS = 1_000L
+        /** Up to this age a read still answers [cachedStatus] while a new one is made. */
+        internal const val STATUS_REUSE_MAX_MS = 5_000L
+        /** First identity check of a newly connected renderer; generous, but never an ANR. */
+        private const val CONNECT_CHECK_TIMEOUT_MS = 2_000L
         internal const val STARTUP_CALLBACK_TIMEOUT_MS = 15_000L
         internal const val REMOVE_CONFIRM_TIMEOUT_MS = 12_000L
         /** Engine stop is bounded at four seconds; Store's handoff remains the outer fence. */

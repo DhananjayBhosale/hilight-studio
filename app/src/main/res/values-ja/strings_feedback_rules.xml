@@ -5,7 +5,6 @@
     <string name="rules_gradient_second_colour">グラデーションの2色目</string>
     <string name="rules_custom_saved_look">LEDごとの色には、保存済みプリセットの色を使用します。</string>
     <string name="rules_ignore_silent">サイレント通知を無視</string>
-    <string name="rules_ignore_silent_hint">Androidがサイレントまたは重要度が低いと判定した通知をスキップします。</string>
     <string name="rules_exclude_app">アプリを除外</string>
     <string name="rules_exclude_app_hint">除外したアプリも、アプリ別ルールでは点灯します。</string>
     <string name="rules_remove_exclusion">削除</string>

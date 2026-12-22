@@ -2,7 +2,10 @@ package com.hilight.studio
 
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.util.Log
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -123,13 +127,23 @@ object MessagingApps {
  */
 fun knownConversation(rule: AppRule, known: List<ConversationRef>): ConversationRef? {
     if (!rule.isConversationRule) return null
-    val byKey = rule.conversationKey?.takeIf { it.isNotBlank() }?.let { key ->
-        known.firstOrNull { it.pkg == rule.pkg && it.key == key }
+    val ruleKey = rule.conversationKey?.takeIf { it.isNotBlank() }
+    if (ruleKey != null) known.firstOrNull { it.pkg == rule.pkg && it.key == ruleKey }?.let { return it }
+    return known.firstOrNull {
+        it.pkg == rule.pkg && sameChatByName(ruleKey, rule.conversationName, it.key, it.name)
     }
-    if (byKey != null) return byKey
-    val want = ConversationMatch.normalise(rule.conversationName)
-    if (want.isEmpty()) return null
-    return known.firstOrNull { it.pkg == rule.pkg && ConversationMatch.normalise(it.name) == want }
+}
+
+/**
+ * The name step of the key-first ladder shared by [knownConversation] and [existingRuleForChat]
+ * (finding 12): names may decide only when at least one side has no key. Two different keys are two
+ * different chats, so a same-name chat can't lend its group label or open the wrong rule.
+ * Keyless legacy chats still match by name.
+ */
+internal fun sameChatByName(aKey: String?, aName: String?, bKey: String?, bName: String?): Boolean {
+    if (!aKey.isNullOrBlank() && !bKey.isNullOrBlank()) return false
+    val want = ConversationMatch.normalise(aName)
+    return want.isNotEmpty() && want == ConversationMatch.normalise(bName)
 }
 
 /**
@@ -290,6 +304,14 @@ fun ConversationPickerDialog(
     }
     val showCapture = captured != null || (wasCapture && !waiting)
 
+    // The "Listening" and capture card sits at the top, but the user who tapped "Learn the next
+    // message" is usually scrolled down at that button (UX-1): bring the card into view when the
+    // wait starts and when a chat arrives.
+    val listState = rememberLazyListState()
+    LaunchedEffect(captured, waiting) {
+        if (captured != null || waiting) listState.animateScrollToItem(0)
+    }
+
     var contactFailed by remember { mutableStateOf(false) }
     var unusable by remember { mutableStateOf(false) }
 
@@ -301,10 +323,27 @@ fun ConversationPickerDialog(
      * is read here and re-read on every resume: granting access from the button below leaves and
      * re-enters this screen, which is exactly when the warning should clear.
      */
-    var notifAccess by remember { mutableStateOf(hasListenerAccess(ctx)) }
+    var notifAccess by remember { mutableStateOf(hasNotificationListenerAccess(ctx)) }
     LifecycleResumeEffect(Unit) {
-        notifAccess = hasListenerAccess(ctx)
+        notifAccess = hasNotificationListenerAccess(ctx)
         onPauseOrDispose { }
+    }
+    // A resume alone missed access granted while this dialog stayed open (NIT-14): it kept saying
+    // "Not listening" until reopened. The setting itself is watched for as long as the dialog shows.
+    DisposableEffect(ctx) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                notifAccess = hasNotificationListenerAccess(ctx)
+            }
+        }
+        val watched = runCatching {
+            ctx.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(LISTENERS_SETTING), false, observer,
+            )
+        }.isSuccess
+        onDispose {
+            if (watched) runCatching { ctx.contentResolver.unregisterContentObserver(observer) }
+        }
     }
 
     // Every way into learn mode goes through here, so the access check cannot be forgotten at one of
@@ -312,11 +351,14 @@ fun ConversationPickerDialog(
     // access can be withdrawn while this dialog sits open, and clearing the capture card on a refused
     // arm is what lets the warning below be seen at all.
     val armLearning: () -> Unit = {
-        notifAccess = hasListenerAccess(ctx)
+        notifAccess = hasNotificationListenerAccess(ctx)
         if (notifAccess) {
             store.startLearning(pkg)
         } else {
             wasCapture = false
+            // Without access the wait could never end, and the button used to do nothing at all
+            // (NIT-11). Take the user to the one setting that makes it work instead.
+            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
     }
 
@@ -393,6 +435,7 @@ fun ConversationPickerDialog(
             // and the list of chats out of the nested-scrolling trap.
             LazyColumn(
                 Modifier.heightIn(max = 460.dp),
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
@@ -621,20 +664,6 @@ private fun ConversationRow(ref: ConversationRef, onPick: () -> Unit) {
             Caption(stringResource(R.string.chat_last_message, relativeAgo(ref.lastSeenMs)))
         }
     }
-}
-
-/**
- * Whether HiLight is currently an enabled notification listener.
- *
- * Deliberately a copy of the identical check in SetupScreen.kt rather than a shared helper: that one
- * is private to its own file, and widening it would mean editing a file this change does not own. The
- * check is two lines of a documented Settings.Secure key, so a second copy is cheaper than the wrong
- * kind of coupling — but if either ever gains a subtlety, both must gain it.
- */
-private fun hasListenerAccess(ctx: Context): Boolean {
-    val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners")
-        ?: return false
-    return flat.contains(ctx.packageName)
 }
 
 /**

@@ -75,6 +75,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric tests need merged resources; plain JVM tests ignore them.
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -92,4 +99,14 @@ dependencies {
     // Android's org.json methods are framework stubs in local JVM tests; this supplies the real
     // implementation for preference/state round-trip tests and is not packaged in the APK.
     testImplementation("org.json:json:20240303")
+
+    // Test-only, never packaged: Robolectric runs the real Compose UI on the JVM. ui-test-manifest only
+    // adds the empty test activity to debug builds.
+    testImplementation(platform("androidx.compose:compose-bom:2026.08.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    // Espresso 3.5 (what compose ui-test pulls in) reflects on InputManager.getInstance(), gone in API 37.
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    testImplementation("androidx.test:core:1.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

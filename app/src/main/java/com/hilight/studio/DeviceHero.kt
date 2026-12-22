@@ -11,8 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -30,7 +36,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -105,8 +110,11 @@ fun DeviceHero(
     modifier: Modifier = Modifier,
     profile: DeviceProfile = rememberDeviceProfile(),
     heightDp: Int = 190,
+    /** False while the LEDs aren't actually animating the look: a still frame, no frame loop. */
+    animate: Boolean = true,
 ) {
-    val frame = rememberLedFrame(pattern, cfg, active && profile.hasHiLight)
+    val (onScreen, tracking) = rememberOnScreen()
+    val frameState = rememberLedFrame(pattern, cfg, active && profile.hasHiLight && onScreen, animate)
     val bloom by animateFloatAsState(
         targetValue = if (active && profile.hasHiLight) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow),
@@ -128,9 +136,11 @@ fun DeviceHero(
             .fillMaxWidth()
             .height(heightDp.dp)
             .clip(RoundedCornerShape(26.dp))           // the device is cropped by the card edge
+            .then(tracking)
             .semantics { contentDescription = description },
     ) {
         Canvas(Modifier.fillMaxWidth().height(heightDp.dp)) {
+            val frame = frameState.value
             drawRect(Stage)
             drawRect(
                 brush = Brush.radialGradient(
@@ -405,20 +415,67 @@ private fun DrawScope.drawSpill(colors: IntArray, left: Float, top: Float, phone
  * screen matches what the LEDs are doing.
  */
 @Composable
-fun rememberLedFrame(pattern: Pattern, cfg: Ambient, active: Boolean = true): IntArray {
-    val dark = IntArray(LED_COUNT) { 0xFF000000.toInt() }
-    val frame by produceState(dark, pattern, cfg, active) {
+fun rememberLedFrame(
+    pattern: Pattern,
+    cfg: Ambient,
+    active: Boolean = true,
+    animate: Boolean = true,
+): State<IntArray> {
+    val frame = remember { mutableStateOf(DARK_FRAME) }
+    // The frame clock is monotonic and pauses while the app is stopped, so the loop neither runs in
+    // the background (C-17) nor sees time step backwards and draw corrupt colours (N-20). Callers
+    // read the state while drawing, so each frame redraws without recomposing.
+    LaunchedEffect(pattern, cfg, active, animate) {
         if (!active) {
-            value = dark
-            return@produceState
+            frame.value = DARK_FRAME
+            return@LaunchedEffect
         }
-        val start = System.currentTimeMillis()
+        // Off, solid, gradient and an unrotated custom look never change: draw them once.
+        if (Renderer.isStatic(pattern, cfg)) {
+            frame.value = Renderer.frame(pattern, 0, cfg)
+            return@LaunchedEffect
+        }
+        // Not animating right now (FAIL-7): one representative frame, and no frame loop.
+        if (!animate) {
+            frame.value = stillFrame(pattern, cfg)
+            return@LaunchedEffect
+        }
+        var start = -1L
+        var last = -1L
         while (true) {
-            value = Renderer.frame(pattern, System.currentTimeMillis() - start, cfg)
-            delay(33)                       // Light.getMinUpdatePeriodMillis()
+            withFrameMillis { now ->
+                if (start < 0) start = now
+                if (last < 0 || now - last >= PREVIEW_FRAME_MS) {
+                    last = now
+                    frame.value = Renderer.frame(pattern, now - start, cfg)
+                }
+            }
         }
     }
     return frame
+}
+
+/**
+ * The brightest of a few seconds of frames, so a still preview of an animated look shows its
+ * colours rather than whichever moment of a fade or chase time zero happens to be.
+ */
+internal fun stillFrame(pattern: Pattern, cfg: Ambient): IntArray =
+    (0L..STILL_SAMPLE_SPAN_MS step STILL_SAMPLE_STEP_MS)
+        .map { Renderer.frame(pattern, it, cfg) }
+        .maxBy { frame -> frame.sumOf { (it shr 16 and 0xFF) + (it shr 8 and 0xFF) + (it and 0xFF) } }
+
+private const val STILL_SAMPLE_SPAN_MS = 4_000L
+private const val STILL_SAMPLE_STEP_MS = 100L
+
+/** Light.getMinUpdatePeriodMillis(): the hardware's own frame period. */
+private const val PREVIEW_FRAME_MS = 33L
+private val DARK_FRAME = IntArray(LED_COUNT) { 0xFF000000.toInt() }
+
+/** Tracks whether this layout is on screen, so previews scrolled out of view stop animating. */
+@Composable
+private fun rememberOnScreen(): Pair<Boolean, Modifier> {
+    var onScreen by remember { mutableStateOf(true) }
+    return onScreen to Modifier.onGloballyPositioned { onScreen = !it.boundsInWindow().isEmpty }
 }
 
 /** Compact strip used on rule cards: an abstraction of the array, one dot per addressable LED. */
@@ -430,7 +487,8 @@ fun LedStrip(
     active: Boolean = true,
     heightDp: Int = 40,
 ) {
-    val frame = rememberLedFrame(pattern, cfg, active)
+    val (onScreen, tracking) = rememberOnScreen()
+    val frame = rememberLedFrame(pattern, cfg, active && onScreen)
     val patternName = stringResource(pattern.labelRes)
     val label = if (active) stringResource(R.string.hero_strip_preview, patternName)
     else stringResource(R.string.hero_strip_off, patternName)
@@ -438,8 +496,10 @@ fun LedStrip(
         modifier
             .fillMaxWidth()
             .height(heightDp.dp)
+            .then(tracking)
             .semantics { contentDescription = label },
     ) {
+        val frame = frame.value
         val n = frame.size
         val gap = size.width / (n * 3.2f)
         val d = (size.width - gap * (n - 1)) / n

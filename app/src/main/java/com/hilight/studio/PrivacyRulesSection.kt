@@ -7,13 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Mic
@@ -30,9 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun PrivacyRulesSection(
     rules: List<PrivacyRule>,
+    /** Whether this rule's own test is playing, so its button says Stop. */
+    isTesting: (PrivacyRule) -> Boolean,
     onAdd: () -> Unit,
     onToggle: (PrivacyRule) -> Unit,
     onEdit: (PrivacyRule) -> Unit,
@@ -48,12 +51,10 @@ fun PrivacyRulesSection(
 ) {
     PixelCard(tone = 2) {
         SectionTitle(stringResource(R.string.privacy_section_title))
-        Caption(stringResource(R.string.privacy_intro))
-        Caption(stringResource(R.string.privacy_default_summary))
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.Add, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            ButtonLabel(stringResource(R.string.privacy_add))
+            ButtonLabel(stringResource(R.string.privacy_add), maxLines = 3)
         }
     }
 
@@ -69,7 +70,9 @@ fun PrivacyRulesSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(Modifier.size(14.dp).background(Color(rule.color), CircleShape))
+                    if (rule.pattern.usesColor) {
+                        Box(Modifier.size(14.dp).background(Color(rule.color), CircleShape))
+                    }
                     Column {
                         Text(
                             if (rule.activity == PrivacyActivity.MICROPHONE)
@@ -90,28 +93,32 @@ fun PrivacyRulesSection(
                         )
                     }
                 }
-                Switch(checked = rule.enabled, onCheckedChange = { onToggle(rule) })
+                val switchName = stringResource(
+                    R.string.common_rule_switch,
+                    if (rule.activity == PrivacyActivity.MICROPHONE)
+                        stringResource(R.string.privacy_microphone_active)
+                    else stringResource(R.string.privacy_camera_active),
+                )
+                Switch(
+                    checked = rule.enabled,
+                    onCheckedChange = { onToggle(rule) },
+                    modifier = Modifier.semantics { contentDescription = switchName },
+                )
             }
             LedStrip(
                 rule.pattern,
-                Ambient(
-                    pattern = rule.pattern,
-                    color = rule.color,
-                    secondColor = rule.secondColor,
-                    speedMs = rule.speedMs,
-                    brightness = rule.brightness,
-                ),
+                rule.effectiveLook(),
                 active = rule.enabled,
                 heightDp = 34,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(onClick = { onEdit(rule) }, modifier = Modifier.weight(1f)) {
+            ButtonGroup { buttonModifier ->
+                FilledTonalButton(onClick = { onEdit(rule) }, modifier = buttonModifier) {
                     ButtonLabel(stringResource(R.string.common_edit))
                 }
-                FilledTonalButton(onClick = { onTest(rule) }, modifier = Modifier.weight(1f)) {
-                    ButtonLabel(stringResource(R.string.common_test))
+                FilledTonalButton(onClick = { onTest(rule) }, modifier = buttonModifier) {
+                    ButtonLabel(stringResource(if (isTesting(rule)) R.string.common_stop else R.string.common_test))
                 }
-                TextButton(onClick = { onDelete(rule) }, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = { onDelete(rule) }, modifier = buttonModifier) {
                     ButtonLabel(stringResource(R.string.common_delete))
                 }
             }
@@ -165,19 +172,41 @@ private fun PrivacyActivityChoice(
     }
 }
 
+/*
+ * The open camera/microphone editor and its unsaved changes survive the activity being recreated (a
+ * font size or language change, which the manifest does not handle itself) and process death, as the
+ * app rule editor's do. A privacy rule already serialises for storage, so the saved form is that JSON.
+ */
+internal fun encodePrivacyRule(rule: PrivacyRule): String = rule.toPrefsJson().toString()
+
+/** Null, so the editor stays closed, for anything that is not a rule this app can read (never a crash). */
+internal fun decodePrivacyRule(saved: String): PrivacyRule? =
+    runCatching { PrivacyRule.fromJson(org.json.JSONObject(saved)) }.getOrNull()
+
+/** For the editor's own draft. */
+private val PrivacyRuleSaver = Saver<PrivacyRule, String>(save = { encodePrivacyRule(it) }, restore = ::decodePrivacyRule)
+
+/** For "which rule is open in the editor", null when none is. */
+internal val OpenPrivacyRuleSaver = Saver<PrivacyRule?, String>(
+    save = { it?.let(::encodePrivacyRule) },
+    restore = ::decodePrivacyRule,
+)
+
 @Composable
 fun PrivacyRuleEditorDialog(
     rule: PrivacyRule,
     existing: List<PrivacyRule>,
+    testing: Boolean,
     onDismiss: () -> Unit,
     onSave: (PrivacyRule) -> Unit,
     onTest: (PrivacyRule) -> Unit,
 ) {
-    var edited by remember(rule) { mutableStateOf(rule) }
+    var edited by rememberSaveable(rule, stateSaver = PrivacyRuleSaver) { mutableStateOf(rule) }
     val replacesAnother = existing.any { it.id == edited.id && it != rule }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = EDITOR_DIALOG,
         shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
@@ -196,20 +225,14 @@ fun PrivacyRuleEditorDialog(
             }
         },
         text = {
-            Column(
-                Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+            RuleEditorForm(testing, onTest = { onTest(edited) }) {
                 val microphone = stringResource(R.string.privacy_microphone)
                 val camera = stringResource(R.string.privacy_camera)
                 SegmentedSelector(
                     options = PrivacyActivity.entries,
                     selected = edited.activity,
                     label = { if (it == PrivacyActivity.MICROPHONE) microphone else camera },
-                    onSelect = { activity ->
-                        val defaultColor = PrivacyRule.default(activity).color
-                        edited = edited.copy(activity = activity, color = defaultColor)
-                    },
+                    onSelect = { edited = edited.withActivity(it) },
                 )
                 Caption(stringResource(R.string.privacy_observation_note))
 
@@ -229,7 +252,7 @@ fun PrivacyRuleEditorDialog(
                         { edited = edited.copy(secondColor = it) },
                         stringResource(R.string.style_gradient_end),
                     )
-                } else {
+                } else if (edited.pattern.usesColor) {
                     ColorPicker(edited.color, { edited = edited.copy(color = it) })
                 }
 
@@ -275,9 +298,6 @@ fun PrivacyRuleEditorDialog(
                 ) { stringResource(R.string.common_percent, (it * 100).toInt()) }
 
                 Caption(stringResource(R.string.privacy_one_minute_cap))
-                FilledTonalButton(onClick = { onTest(edited) }, modifier = Modifier.fillMaxWidth()) {
-                    ButtonLabel(stringResource(R.string.rules_test_on_leds))
-                }
                 if (replacesAnother) Caption(stringResource(R.string.privacy_replace_warning))
             }
         },

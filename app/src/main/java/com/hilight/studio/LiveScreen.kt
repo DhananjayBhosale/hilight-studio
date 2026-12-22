@@ -1,5 +1,7 @@
 package com.hilight.studio
 
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -11,9 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
@@ -23,62 +27,66 @@ import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 
 /**
- * Explains what the safety limits are doing, so a dark array never looks like a fault.
+ * Explains what the safety limits are doing, so dark lights never look like a fault.
  *
  * The countdown ticks locally between status polls, which arrive about every 1.5 s.
  */
 @Composable
-private fun SafetyState(status: HelperStatus) {
-    var elapsedMs by remember(status.ambientRemainingMs, status.ambientHeld) { mutableLongStateOf(0L) }
-    LaunchedEffect(status.ambientRemainingMs, status.ambientHeld) {
-        while (true) {
-            delay(500)
-            elapsedMs += 500
-        }
-    }
-    val remaining = (status.ambientRemainingMs - elapsedMs).coerceAtLeast(0)
-
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        when {
-            status.resting ->
-                Caption(stringResource(R.string.live_safety_resting))
-            status.ambientHeld || remaining == 0L ->
-                Caption(stringResource(R.string.live_safety_timed_out))
-            else ->
-                Caption(
-                    stringResource(R.string.live_safety_countdown, remaining / 1000, status.dutyPct)
-                )
-        }
-        Caption(
-            stringResource(
-                R.string.live_renderer_pid,
-                status.pid,
-                stringResource(
-                    if (status.sessionOpen) R.string.live_session_open
-                    else R.string.live_session_closed
-                ),
-            )
+private fun SafetyState(light: MainLight, litUntil: Long, onLightAgain: () -> Unit) {
+    when (light) {
+        MainLight.RESTING -> Caption(stringResource(R.string.live_safety_resting))
+        MainLight.AUTO_OFF -> CaptionAction(
+            text = stringResource(R.string.live_safety_timed_out),
+            button = stringResource(R.string.live_light_again),
+            onClick = onLightAgain,
         )
+        MainLight.LIT -> {
+            var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+            // Ticks only while the screen is started, and stops at zero (N-17).
+            val lifecycleOwner = LocalLifecycleOwner.current
+            LaunchedEffect(litUntil, lifecycleOwner) {
+                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    now = SystemClock.elapsedRealtime()
+                    while (now < litUntil) {
+                        delay(500)
+                        now = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
+            // Rounded up, so the last second reads 1 and not 0.
+            val seconds = ((litUntil - now).coerceAtLeast(0L) + 999) / 1000
+            Caption(stringResource(R.string.live_safety_countdown, seconds))
+        }
+        else -> Unit
     }
 }
 
@@ -97,18 +105,35 @@ private fun tileAccent(pattern: Pattern, color: Int): Color = when {
 
 /** Home surface: the phone itself, the master switch, and one-tap effects. */
 @Composable
-fun LiveScreen(store: Store, onOpenSetup: () -> Unit = {}) {
+fun LiveScreen(
+    store: Store,
+    onOpenSetup: () -> Unit,
+    onOpenStyle: () -> Unit,
+    onOpenApps: () -> Unit,
+) {
     val launchPreview = rememberPreviewLauncher(store)
     val enabled by store.enabled.collectAsStateWithLifecycle()
     val ambient by store.ambient.collectAsStateWithLifecycle()
     val status by store.status.collectAsStateWithLifecycle()
     val rules by store.rules.collectAsStateWithLifecycle()
     val suppression by store.suppression.collectAsStateWithLifecycle()
+    val privacyRules by store.privacyRules.collectAsStateWithLifecycle()
     val previewLook by store.previewLook.collectAsStateWithLifecycle()
 
     // Testers saw "HiLight · <look>" with nothing lit. The headline now says when no renderer is
     // connected, or a guard is holding the array dark, instead of following the switch alone.
     val connected = store.isRendererConnectedForUi(status)
+    val windowUntil by store.ambientWindowUntil.collectAsStateWithLifecycle()
+    val statusReadAt = remember(status) { SystemClock.elapsedRealtime() }
+    val litUntil = mainStyleLitUntil(status, windowUntil, statusReadAt)
+    val light = mainLight(
+        connected = connected,
+        enabled = enabled,
+        suppressed = suppression != null,
+        resting = status.resting,
+        pattern = ambient.pattern,
+        timedOut = !rememberBeforeElapsed(litUntil),
+    )
     val profile = rememberDeviceProfile()
     // A real model name is not translated; only the fallback profile has a resource to read.
     val modelName = profile.labelRes?.let { stringResource(it) } ?: profile.label
@@ -116,76 +141,77 @@ fun LiveScreen(store: Store, onOpenSetup: () -> Unit = {}) {
     PixelCard(tone = 0) {
         // while a test is running the hero shows the test, not the ambient look
         val shown = previewLook ?: ambient
+        // The look animates on the array only while its window is open or a Test plays; otherwise
+        // the hero holds a still frame instead of redrawing every frame (FAIL-7).
+        val windowOpen = rememberBeforeElapsed(windowUntil)
         DeviceHero(
             pattern = if (enabled) shown.pattern else Pattern.OFF,
             cfg = shown,
             active = enabled && connected,
             profile = profile,
+            animate = previewLook != null || windowOpen,
         )
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val notConnected = profile.hasHiLight && enabled && !connected
-            val openSetupLabel = stringResource(R.string.live_status_open_setup)
             Text(
                 when {
                     !profile.hasHiLight -> stringResource(R.string.live_status_unavailable)
-                    notConnected -> stringResource(R.string.live_status_not_connected)
-                    previewLook != null -> stringResource(
-                        R.string.live_status_testing,
-                        stringResource(shown.pattern.labelRes),
-                    )
-                    enabled && suppression != null -> stringResource(
+                    !connected -> stringResource(R.string.live_status_not_connected)
+                    light == MainLight.PAUSED -> stringResource(
                         R.string.live_status_paused,
-                        stringResource(suppression!!.shortRes),
+                        suppression?.let { stringResource(it.shortRes) }.orEmpty(),
                     )
-                    enabled && status.resting -> stringResource(R.string.live_status_resting)
-                    enabled -> stringResource(
+                    light == MainLight.OFF -> stringResource(R.string.live_status_system)
+                    light == MainLight.RESTING -> stringResource(R.string.live_status_resting)
+                    light == MainLight.RULES_ONLY -> stringResource(
                         R.string.live_status_on,
+                        stringResource(R.string.live_rules_only),
+                    )
+                    else -> stringResource(
+                        if (light == MainLight.AUTO_OFF) R.string.live_status_auto_off
+                        else R.string.live_status_on,
                         stringResource(ambient.pattern.labelRes),
                     )
-                    else -> stringResource(R.string.live_status_system)
                 },
                 style = MaterialTheme.typography.titleMedium,
-                color = if (notConnected) MaterialTheme.colorScheme.primary else Color.Unspecified,
                 // Weighted so the status line is the thing that wraps. Unweighted, both children
                 // competed for the row and Japanese — where this line runs half again as long as the
                 // English — squeezed the model name into a two-line sliver against the edge.
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .then(
-                        if (notConnected) {
-                            Modifier.clickable(
-                                onClickLabel = openSetupLabel,
-                                role = Role.Button,
-                                onClick = onOpenSetup,
-                            )
-                        } else {
-                            Modifier
-                        }
-                    ),
+                modifier = Modifier.weight(1f, fill = false),
             )
             Spacer(Modifier.width(8.dp))
             Caption(modelName)
         }
-        Caption(
-            when {
-                !profile.hasHiLight ->
-                    stringResource(R.string.live_hint_no_array, modelName)
-                !connected -> stringResource(R.string.live_hint_no_renderer)
-                enabled -> stringResource(R.string.live_hint_look)
-                else -> stringResource(R.string.live_hint_take_over)
+        when {
+            !profile.hasHiLight -> Caption(stringResource(R.string.live_hint_no_array, modelName))
+            light == MainLight.NOT_CONNECTED -> CaptionAction(
+                text = stringResource(R.string.live_hint_no_renderer),
+                button = stringResource(R.string.live_status_open_setup),
+                tonal = false,
+                onClick = onOpenSetup,
+            )
+            light == MainLight.OFF -> Caption(stringResource(R.string.live_hint_take_over))
+            light == MainLight.RULES_ONLY -> {
+                val hint = stringResource(R.string.live_hint_rules_only)
+                if (rules.any { it.enabled } || privacyRules.any { it.enabled }) Caption(hint)
+                else CaptionAction(
+                    text = hint,
+                    button = stringResource(R.string.live_choose_style),
+                    onClick = onOpenStyle,
+                )
             }
-        )
+            // Only while something is lit; turning a dark phone over shows nothing.
+            light == MainLight.LIT || previewLook != null ->
+                Caption(stringResource(R.string.live_hint_look))
+        }
     }
 
     PixelCard(tone = 2) {
         PixelToggleRow(
-            title = stringResource(
-                if (enabled) R.string.live_toggle_driving else R.string.live_toggle_system
-            ),
+            title = stringResource(R.string.live_toggle),
             subtitle = null,
             checked = enabled,
             onChange = { store.setEnabled(it) },
@@ -205,11 +231,12 @@ fun LiveScreen(store: Store, onOpenSetup: () -> Unit = {}) {
             )
         }
         AnimatedVisibility(
-            visible = status.alive && enabled && suppression == null,
+            visible = light == MainLight.LIT || light == MainLight.AUTO_OFF ||
+                light == MainLight.RESTING,
             enter = fadeIn(tween(200)) + expandVertically(tween(240)),
             exit = fadeOut(tween(120)) + shrinkVertically(tween(200)),
         ) {
-            SafetyState(status)
+            SafetyState(light, litUntil, onLightAgain = { store.pushCurrent() })
         }
     }
 
@@ -227,23 +254,58 @@ fun LiveScreen(store: Store, onOpenSetup: () -> Unit = {}) {
         Triple(Pattern.RADAR.shortLabelRes, Icons.Rounded.Radar, Pattern.RADAR to 0xFF00E5FF.toInt()),
     )
 
+    val context = LocalContext.current.applicationContext
+    val blockedReason = when {
+        !profile.hasHiLight -> null
+        !connected -> stringResource(R.string.test_not_connected)
+        !enabled -> stringResource(R.string.live_tests_turn_on_first)
+        else -> null
+    }
+    val showEffectBar = rememberActionBar(stringResource(R.string.live_use_style))
+    val showUndo = rememberUndoBar()
+    val styleChanged = stringResource(R.string.live_main_style_changed)
+
     PixelCard {
         SectionTitle(stringResource(R.string.live_tests_title))
+        // Two per row at a large font size, so a label like "Rainbow" never splits mid-word (U-05).
+        val perRow = if (largeFont()) 2 else 3
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tests.chunked(3).forEach { row ->
+            tests.chunked(perRow).forEach { row ->
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     row.forEach { (labelRes, icon, spec) ->
+                        val effect = effectLook(spec.first, spec.second)
+                        val effectName = stringResource(effect.pattern.labelRes)
                         PixelTile(
                             label = stringResource(labelRes),
                             icon = icon,
                             accent = tileAccent(spec.first, spec.second),
-                            enabled = enabled && status.alive,
+                            // The same "connected" the headline uses, so a tile is never live
+                            // under "Not connected" (N-16).
+                            enabled = enabled && connected,
                             modifier = Modifier.weight(1f),
-                        ) { launchPreview(spec.first, spec.second, 1200, 1f, 4_000) }
+                            playing = previewLook == effect,
+                            blockedReason = blockedReason,
+                            onBlocked = {
+                                Toast.makeText(context, blockedReason, Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            val played = launchPreview(
+                                effect.pattern, effect.color, effect.speedMs, effect.brightness, 4_000,
+                            )
+                            if (played) showEffectBar(effectName) {
+                                val before = store.ambient.value
+                                // The new style first, so the old one can't flash between the two.
+                                store.setAmbient(before.withEffect(effect))
+                                store.stopPreview()
+                                showUndo(styleChanged) { store.setAmbient(before) }
+                            }
+                        }
                     }
+                    // A short last row keeps the same tile width as the rows above it.
+                    repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -257,34 +319,71 @@ fun LiveScreen(store: Store, onOpenSetup: () -> Unit = {}) {
             },
         )
         if (rules.isEmpty()) {
-            Caption(stringResource(R.string.live_rules_empty))
+            Button(onClick = onOpenApps, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                ButtonLabel(stringResource(R.string.rules_add), maxLines = 2)
+            }
         } else {
-            rules.forEach { r ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(ruleLabel(r), style = MaterialTheme.typography.bodyLarge)
-                    // One format string rather than three pieces joined with a dot, so a translator
-                    // can put the trigger first if that is the natural order.
-                    Text(
-                        stringResource(
-                            R.string.live_rule_summary,
-                            if (r.randomColor) stringResource(R.string.live_rule_random)
-                            else stringResource(r.pattern.labelRes),
-                            stringResource(
-                                if (r.trigger == Trigger.NOTIFICATION) R.string.live_rule_notify
-                                else R.string.live_rule_in_app
-                            ),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (r.enabled) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            val openApps = stringResource(R.string.tab_apps)
+            // Rows touch, so each can be 48 dp high for the finger without the list growing much.
+            Column {
+                rules.forEach { r -> LiveRuleRow(r, openApps, onOpenApps) }
             }
         }
     }
+}
+
+@Composable
+private fun LiveRuleRow(rule: AppRule, clickLabel: String, onClick: () -> Unit) {
+    val resources = LocalResources.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            liveRuleTitle(ruleLabel(rule), rule.conversationName) { app, chat ->
+                resources.getString(R.string.rules_editor_title_chat, app, chat)
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        // One format string rather than three pieces joined with a dot, so a translator can put the
+        // trigger first if that is the natural order.
+        Text(
+            if (!rule.enabled) stringResource(R.string.live_rule_off)
+            else stringResource(
+                R.string.live_rule_summary,
+                if (rule.randomColor) stringResource(R.string.live_rule_random)
+                else stringResource(rule.pattern.labelRes),
+                stringResource(
+                    if (rule.trigger == Trigger.NOTIFICATION) R.string.live_rule_notify
+                    else R.string.live_rule_in_app
+                ),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (rule.enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** True until the elapsed-realtime moment [untilElapsed], then false; recomposes only at the edge. */
+@Composable
+private fun rememberBeforeElapsed(untilElapsed: Long): Boolean {
+    var before by remember(untilElapsed) {
+        mutableStateOf(SystemClock.elapsedRealtime() < untilElapsed)
+    }
+    LaunchedEffect(untilElapsed) {
+        val left = untilElapsed - SystemClock.elapsedRealtime()
+        if (left > 0) delay(left)
+        before = false
+    }
+    return before
 }

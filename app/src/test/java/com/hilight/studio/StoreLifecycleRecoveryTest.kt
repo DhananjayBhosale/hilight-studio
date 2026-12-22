@@ -349,4 +349,20 @@ class StoreLifecycleRecoveryTest {
         lastSeenManualBlackClearRequestId = lastSeenManualBlackClearRequestId,
         lastAcceptedManualBlackClearRequestId = lastAcceptedManualBlackClearRequestId,
     )
+
+    @Test
+    fun `privacy-only output must pass the renderer readiness guards`() {
+        // N-12: the guards tested the renderer layer only, so a privacy-only push skipped both.
+        assertTrue(pushMayLight(rendererEnabled = false, privacyAllowed = true))
+        assertTrue(pushMayLight(rendererEnabled = true, privacyAllowed = false))
+        assertFalse(pushMayLight(rendererEnabled = false, privacyAllowed = false))
+    }
+
+    @Test
+    fun `undo puts a deleted item back at its old place unless it already came back`() {
+        // C-13, C-14: Undo re-inserts at the old index.
+        assertEquals(listOf("a", "b", "c"), reinsert(listOf("a", "c"), "b", 1) { it == "b" })
+        assertEquals(listOf("a", "c", "b"), reinsert(listOf("a", "c"), "b", 9) { it == "b" })
+        assertEquals(null, reinsert(listOf("a", "b"), "b", 0) { it == "b" })
+    }
 }

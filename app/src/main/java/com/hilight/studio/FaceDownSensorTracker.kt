@@ -7,6 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.SystemClock
+import android.util.Log
 
 /** Sensor-framework adapter owned by [ForegroundWatcher]; classification itself stays JVM-testable. */
 internal class FaceDownSensorTracker(
@@ -46,13 +47,22 @@ internal class FaceDownSensorTracker(
             onReading(FaceDownState.UNAVAILABLE, SystemClock.elapsedRealtime())
             return
         }
-        running = manager.registerListener(
+        // Batched where the sensor has a hardware FIFO: it hands over its samples about every
+        // 1.5 s instead of waking the CPU five times a second (C-11), well inside the 5 s stale
+        // watchdog. A sensor without one (the Pixel's fused gravity sensor) can't batch, and asking
+        // it to failed with BAD_VALUE on every start (OBS-10), so it gets plain updates instead.
+        val latencyUs = faceDownReportLatencyUs(selected.fifoMaxEventCount)
+        running = latencyUs > 0 && manager.registerListener(
             this,
             selected,
             SensorManager.SENSOR_DELAY_NORMAL,
-            0,
+            latencyUs,
             handler,
         )
+        if (!running) {
+            running = manager.registerListener(this, selected, SensorManager.SENSOR_DELAY_NORMAL, handler)
+            if (running) logUnbatchedOnce(selected, refused = latencyUs > 0)
+        }
         if (!running) {
             onReading(FaceDownState.UNAVAILABLE, SystemClock.elapsedRealtime())
             return
@@ -79,8 +89,10 @@ internal class FaceDownSensorTracker(
         // SensorEvent timestamp bases have varied; use the same monotonic clock as Store's fences.
         val now = SystemClock.elapsedRealtime()
         lastSampleElapsedMs = now
+        // A batch arrives at once, so the settling window reads each sample's own time.
+        val takenAt = faceDownSampleElapsedMs(event.timestamp, SystemClock.elapsedRealtimeNanos(), now)
         onReading(
-            detector.update(event.values[0], event.values[1], event.values[2], now),
+            detector.update(event.values[0], event.values[1], event.values[2], takenAt),
             now,
         )
     }
@@ -88,7 +100,18 @@ internal class FaceDownSensorTracker(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     companion object {
+        private const val TAG = "HiLightFaceDown"
         private const val STALE_CHECK_MS = 1_000L
+
+        @Volatile private var loggedUnbatched = false
+
+        /** Says once per process why updates aren't batched; nothing is wrong with the fallback. */
+        private fun logUnbatchedOnce(sensor: Sensor, refused: Boolean) {
+            if (loggedUnbatched) return
+            loggedUnbatched = true
+            Log.i(TAG, if (refused) "batching refused by ${sensor.name}; using plain updates"
+            else "${sensor.name} has no batching FIFO; using plain updates")
+        }
 
         fun hasSensor(context: Context): Boolean =
             findSensor(context.getSystemService(SensorManager::class.java)) != null
@@ -102,3 +125,9 @@ internal class FaceDownSensorTracker(
         }
     }
 }
+
+/** Batching latency only for a sensor with a hardware FIFO to hold the batch; 0 asks for none. */
+internal fun faceDownReportLatencyUs(fifoMaxEventCount: Int): Int =
+    if (fifoMaxEventCount > 0) FACE_DOWN_MAX_REPORT_LATENCY_US else 0
+
+internal const val FACE_DOWN_MAX_REPORT_LATENCY_US = 1_500_000

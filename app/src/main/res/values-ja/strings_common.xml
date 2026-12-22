@@ -55,7 +55,7 @@
     <!-- "Radar" -->
     <string name="pattern_radar">レーダー</string>
     <!-- "Converge" -->
-    <string name="pattern_converge">コンバージ</string>
+    <string name="pattern_converge">中央へ集合</string>
     <!-- "Glitch" -->
     <string name="pattern_glitch">グリッチ</string>
     <!-- "Random colours" -->
@@ -74,8 +74,8 @@
     <string name="cycle_chase">点灯した 1 個の LED が 8 個を 1 周します。</string>
     <!-- "One lap of the comet head, its tail trailing 3 LEDs." -->
     <string name="cycle_comet">コメットの先頭が 1 周します。尾は LED 3 個分です。</string>
-    <!-- "One wave travelling once across the array." -->
-    <string name="cycle_wave">波が LED アレイを 1 回横切ります。</string>
+    <!-- "One wave travelling once across the lights." -->
+    <string name="cycle_wave">波が LED を 1 回横切ります。</string>
     <!-- "One trip through every hue, back to the start." -->
     <string name="cycle_rainbow">すべての色相を一巡して元に戻ります。</string>
     <!-- "One progressive fill from 1 to 8 LEDs, then resets." -->
@@ -86,8 +86,8 @@
     <string name="cycle_heartbeat">トントンと 2 回連続で拍動し、余韻を残して消えます。</string>
     <!-- "One back-and-forth bounce across the LEDs." -->
     <string name="cycle_bounce">光が LED の端から端まで往復します。</string>
-    <!-- "One smooth rotational radar sweep around the array." -->
-    <string name="cycle_radar">レーダーの光がアレイを滑らかに 1 周スイープします。</string>
+    <!-- "One smooth rotational radar sweep around the lights." -->
+    <string name="cycle_radar">レーダーの光が LED を滑らかに 1 周スイープします。</string>
     <!-- "Two beams collide at the centre and burst outwards." -->
     <string name="cycle_converge">両端から光が集まって衝突し、外側へ広がります。</string>
     <!-- "Erratic digital micro-sparks and cybernetic flickers." -->
@@ -95,9 +95,11 @@
 
     <!-- Why the array is being held dark -->
     <!-- "Quiet hours" -->
-    <string name="suppression_quiet_hours">サイレント時間</string>
+    <string name="suppression_quiet_hours">消灯する時間帯</string>
     <!-- "Test blocked: %1$s" -->
     <string name="test_blocked_by_guard">テストは実行できません：%1$s</string>
+    <!-- "Not connected. Connect HiLight in Setup first." -->
+    <string name="test_not_connected">未接続です。先に設定タブで HiLight を接続してください。</string>
     <!-- "Low battery" -->
     <string name="suppression_low_battery">電池残量が少ない</string>
     <!-- "Battery Saver" — Android's own Japanese for the system feature -->
@@ -146,18 +148,24 @@
     <!-- "Seconds" — typed duration field label -->
     <string name="duration_seconds_field">秒</string>
     <string name="duration_edit_seconds_action">正確な秒数を入力</string>
+    <!-- "Enter %1$s to %2$s." -->
+    <string name="duration_range_hint">%1$s〜%2$s の値を入力してください。</string>
 
     <!-- Buttons and labels used on more than one screen -->
     <!-- "Cancel" -->
     <string name="common_cancel">キャンセル</string>
     <!-- "Save" -->
     <string name="common_save">保存</string>
+    <!-- "OK" -->
+    <string name="common_ok">OK</string>
     <!-- "Close" -->
     <string name="common_close">閉じる</string>
     <!-- "Edit" -->
     <string name="common_edit">編集</string>
     <!-- "Test" -->
     <string name="common_test">テスト</string>
+    <!-- "Stop", in place of "Test" while that test plays -->
+    <string name="common_stop">停止</string>
     <!-- "Delete" -->
     <string name="common_delete">削除</string>
     <!-- "Continue" -->
@@ -175,5 +183,37 @@
     <!-- Said of a phone HiLight has no drawing for, in place of a model name -->
     <!-- "this device" -->
     <string name="device_generic">この端末</string>
+
+    <!-- "%1$s rule" -->
+    <string name="common_rule_switch">%1$s のルール</string>
+    <!-- "Undo" -->
+    <string name="common_undo">元に戻す</string>
+    <!-- "%1$s rule deleted" -->
+    <string name="common_rule_deleted">%1$s のルールを削除しました</string>
+    <!-- Spoken names of the ten colour dots -->
+    <!-- "Red" -->
+    <string name="colour_red">赤</string>
+    <!-- "Orange" -->
+    <string name="colour_orange">オレンジ</string>
+    <!-- "Yellow" -->
+    <string name="colour_yellow">黄色</string>
+    <!-- "Green" -->
+    <string name="colour_green">緑</string>
+    <!-- "Cyan" -->
+    <string name="colour_cyan">水色</string>
+    <!-- "Blue" -->
+    <string name="colour_blue">青</string>
+    <!-- "Purple" -->
+    <string name="colour_purple">紫</string>
+    <!-- "Pink" -->
+    <string name="colour_pink">ピンク</string>
+    <!-- "White" -->
+    <string name="colour_white">白</string>
+    <!-- "Light pink" -->
+    <string name="colour_light_pink">薄いピンク</string>
+    <!-- "Custom colour" -->
+    <string name="colour_custom">カスタムカラー</string>
+    <!-- "Hue" -->
+    <string name="widget_hue">色相</string>
 
 </resources>

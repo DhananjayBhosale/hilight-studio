@@ -19,10 +19,15 @@ class RendererDiagnosticsTest {
             deviceModel = "Pixel", buildId = "test", sdkInt = 37,
             capturedAtEpochMs = 100, capturedAtElapsedRealtimeMs = 100,
             root = RootConnectionDiagnostics(RootBackend.State.AVAILABLE, false,
-                RootAttemptDiagnostics(RootStartupPhase.CLEANUP, RootFailureCode.TIMEOUT)),
+                RootAttemptDiagnostics(RootStartupPhase.CLEANUP, RootFailureCode.TIMEOUT,
+                    RootCleanupStep.SCANNING_OTHERS),
+                listOf(RootManager.KERNELSU)),
             lifecycle = LifecycleDiagnostics(true, false, true, true, false, null, Transport.ROOT, true),
         ))
-        assertEquals(setOf("state", "starting", "phase", "failure"), payload.objectKeys("root"))
+        assertEquals(setOf("state", "starting", "phase", "failure", "cleanupStep", "managers"),
+            payload.objectKeys("root"))
+        assertEquals("scanning_others", payload.getJSONObject("root").getString("cleanupStep"))
+        assertEquals("[\"kernelsu\"]", payload.getJSONObject("root").getJSONArray("managers").toString())
         assertEquals("available", payload.getJSONObject("root").getString("state"))
         assertEquals("cleanup", payload.getJSONObject("root").getString("phase"))
         assertEquals("timeout", payload.getJSONObject("root").getString("failure"))
@@ -33,6 +38,21 @@ class RendererDiagnosticsTest {
         assertTrue(lifecycle.getBoolean("fenced"))
         assertTrue(lifecycle.isNull("handoffSource"))
         assertEquals("root", lifecycle.getString("handoffTarget"))
+    }
+
+    @Test
+    fun `root manager is null until root permission was granted`() {
+        val payload = JSONObject(RendererDiagnostics.format(
+            status = HelperStatus(alive = false),
+            selectedTransport = Transport.ROOT,
+            activeTransport = Transport.ROOT,
+            appVersionName = "1.0.19", appVersionCode = 21,
+            deviceModel = "Pixel", buildId = "test", sdkInt = 37,
+            capturedAtEpochMs = 100, capturedAtElapsedRealtimeMs = 100,
+            root = RootConnectionDiagnostics(RootBackend.State.DENIED, false, RootAttemptDiagnostics()),
+        ))
+        assertTrue(payload.getJSONObject("root").isNull("managers"))
+        assertEquals("none", payload.getJSONObject("root").getString("cleanupStep"))
     }
 
     @Test
@@ -142,7 +162,7 @@ class RendererDiagnosticsTest {
             payload.objectKeys("renderer"),
         )
         assertEquals(
-            setOf("open", "ledCount", "minUpdatePeriodMs"),
+            setOf("open", "ledCount", "minUpdatePeriodMs", "dutyUsedPct"),
             payload.objectKeys("session"),
         )
         assertEquals(

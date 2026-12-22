@@ -31,4 +31,35 @@ class GroupedRulesTest {
         assertEquals(chat, resolveNotificationRule(listOf(invoice, fallback, chat), info))
         assertEquals(fallback, resolveNotificationRule(listOf(chat, fallback), info.copy(text = "hello")))
     }
+
+    @Test fun anyAppTextRuleBeatsTheAppsOwnRule() {
+        // FAIL-9: "QA Morgan: URGENT" fired the app's own rule (red) instead of "Any app, contains
+        // URGENT" (yellow), against the editor's "chat rules, then text rules, then the app rule".
+        val anyUrgent = AppRule(AppRule.ANY_APP, "Any app", stableId = "any-urgent", keyword = "URGENT")
+        val info = MessageInfo(pkg = "example.app", title = "QA Morgan", text = "URGENT")
+        assertEquals(anyUrgent, resolveNotificationRule(listOf(fallback, anyUrgent), info))
+        assertEquals(anyUrgent, resolveNotificationRule(listOf(anyUrgent, fallback), info))
+        // Without the word, the app's own rule.
+        assertEquals(fallback, resolveNotificationRule(listOf(fallback, anyUrgent), info.copy(text = "hi")))
+        // Text rules among themselves: the top one wins, this app's or Any app's.
+        assertEquals(urgent, resolveNotificationRule(listOf(urgent, anyUrgent, fallback), info))
+        assertEquals(anyUrgent, resolveNotificationRule(listOf(anyUrgent, urgent, fallback), info))
+        // The screen groups by app: this app's group, started by its fallback, is shown first.
+        assertEquals(urgent, resolveNotificationRule(listOf(fallback, anyUrgent, urgent), info))
+    }
+
+    @Test fun chatRuleStillBeatsAnyAppTextRule() {
+        val anyUrgent = AppRule(AppRule.ANY_APP, "Any app", stableId = "any-urgent", keyword = "URGENT")
+        val chat = fallback.copy(stableId = "chat", conversationKey = "chat-key")
+        val info = MessageInfo(pkg = "example.app", shortcutId = "chat-key", text = "URGENT")
+        assertEquals(chat, resolveNotificationRule(listOf(anyUrgent, fallback, chat), info))
+    }
+
+    @Test fun plainAnyAppRuleStillComesLast() {
+        val any = AppRule(AppRule.ANY_APP, "Any app", stableId = "any")
+        val info = MessageInfo(pkg = "example.app", text = "URGENT")
+        assertEquals(fallback, resolveNotificationRule(listOf(any, fallback), info))
+        assertEquals(invoice, resolveNotificationRule(listOf(any, fallback, invoice), info.copy(text = "invoice")))
+        assertEquals(any, resolveNotificationRule(listOf(any, fallback), info.copy(pkg = "other.app")))
+    }
 }

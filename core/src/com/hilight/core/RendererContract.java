@@ -14,8 +14,15 @@ public final class RendererContract {
     /** Shape and meaning of the renderer identity fields. */
     public static final int CONTRACT_VERSION = 1;
 
-    /** Monotonic revision of code loaded into the privileged renderer process. */
-    public static final int IMPLEMENTATION_REVISION = 9;
+    /**
+     * Monotonic revision of code loaded into the privileged renderer process.
+     *
+     * <p>Bump it with every change to core/src or HiLightUserService (or its AIDL): with the same
+     * APK version code, Shizuku keeps the old daemon running across {@code adb install -r} unless
+     * this number changes. {@code RendererRevisionGuardTest} fails when those sources change
+     * without a new line in core/renderer-revision.txt.</p>
+     */
+    public static final int IMPLEMENTATION_REVISION = 14;
 
     /** Version of the JSON status document emitted by {@link Engine#status()}. */
     public static final int STATUS_SCHEMA_VERSION = 6;

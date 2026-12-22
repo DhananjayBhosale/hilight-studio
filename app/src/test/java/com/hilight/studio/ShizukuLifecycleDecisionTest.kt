@@ -256,4 +256,13 @@ class ShizukuLifecycleDecisionTest {
         rendererClearAlgorithmVersion = RendererContract.CLEAR_ALGORITHM_VERSION,
         rendererReady = true,
     )
+
+    @Test
+    fun `a fence with no renderer and nothing in flight may be re-peeked by retry`() {
+        // N-2: a failed peek or bind fenced the route with no binder, and nothing could clear it.
+        assertTrue(canRepeekUnboundShizukuFence(fenced = true, rendererTracked = false, attemptOrExitInFlight = false))
+        assertFalse(canRepeekUnboundShizukuFence(fenced = true, rendererTracked = true, attemptOrExitInFlight = false))
+        assertFalse(canRepeekUnboundShizukuFence(fenced = true, rendererTracked = false, attemptOrExitInFlight = true))
+        assertFalse(canRepeekUnboundShizukuFence(fenced = false, rendererTracked = false, attemptOrExitInFlight = false))
+    }
 }

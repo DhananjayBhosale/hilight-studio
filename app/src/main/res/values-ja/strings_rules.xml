@@ -41,12 +41,30 @@
          short pair is simply the shorter rendering of the same two words. -->
     <!-- "%1$s · %2$s" -->
     <string name="rules_card_summary">%1$s · %2$s</string>
-    <!-- "Random colour" — the same wording as pattern_random, which the summary line sits beside -->
-    <string name="rules_random_colour">ランダムな色</string>
+    <!-- "%1$s · %2$s · %3$s" — pattern, colour, when it fires -->
+    <string name="rules_card_summary_colour">%1$s · %2$s · %3$s</string>
+    <!-- "random colour" -->
+    <string name="rules_card_random_colour">ランダムな色</string>
+    <!-- "app icon colour" -->
+    <string name="rules_card_app_colour">アプリアイコンの色</string>
     <!-- "on notification" -->
     <string name="rules_trigger_notification_short">通知時</string>
     <!-- "while open" -->
     <string name="rules_trigger_foreground_short">表示中</string>
+
+    <!-- "Reminders" — on the card's line of conditions, for a rule that repeats while pending -->
+    <string name="rules_card_reminders">繰り返し通知</string>
+
+    <!-- Why the rules that are on can't light, one at a time -->
+    <!-- "HiLight is off, so rules won't light." -->
+    <string name="rules_blocked_off">HiLight がオフのため、ルールは点灯しません。</string>
+    <!-- "Notification rules need notification access." -->
+    <string name="rules_blocked_notification">通知時ルールには通知へのアクセスが必要です。</string>
+    <!-- "While open rules need usage access." -->
+    <string name="rules_blocked_usage">「アプリ表示中」ルールには使用状況へのアクセスが必要です。</string>
+
+    <!-- "Rule saved" -->
+    <string name="rules_saved">ルールを保存しました</string>
 
     <!-- "Matched", not "fired": 一致 is the rule recognising the notification, and it is recorded even
          when a guard swallowed the light. %1$s is a relative stamp from the chat_ago_* forms below. -->
@@ -66,6 +84,8 @@
     <string name="rules_picker_title">アプリを選択</string>
     <!-- "Search" -->
     <string name="rules_picker_search">検索</string>
+    <!-- "No apps found" -->
+    <string name="rules_picker_none">アプリが見つかりません</string>
     <!-- "Any app" -->
     <string name="rules_any_app">すべてのアプリ</string>
     <!-- "Catch-all for apps without their own rule" -->
@@ -93,11 +113,9 @@
     <!-- "Also when they post in a group" — a toggle label beside a switch, so the subject is carried
          by the hint below rather than spelled out here -->
     <string name="rules_include_groups">グループでの発言も対象にする</string>
-    <!-- "Left off, only their own chat lights this colour, so the group chatter they are part of stays
-         dark." -->
-    <string name="rules_include_groups_hint">オフの場合、個別チャットだけが点灯し、グループチャットは点灯しません。</string>
-    <!-- "Only if it mentions (optional)" — the field's own label, so 「この語」 is the word typed into it -->
-    <string name="rules_keyword_label">この語を含む場合のみ（任意）</string>
+    <!-- "Only with this phrase (optional)" — the field's own label, so 「この語句」 is the text typed into
+         it, which must match as a whole -->
+    <string name="rules_keyword_label">この語句を含む場合のみ（任意）</string>
     <!-- "Only when the screen is off" -->
     <string name="rules_only_screen_off">画面消灯時のみ</string>
     <!-- "Only when the phone is face down" -->
@@ -117,19 +135,19 @@
     <string name="rules_allow_one_minute">最大 1 分まで許可</string>
     <!-- "Longer than 30 seconds?" -->
     <string name="rules_duration_warn_first_title">30 秒より長くしますか</string>
-    <!-- "Every notification from this app would light the array for that long, which costs battery and
-         is far beyond what stock HiLight does." -->
-    <string name="rules_duration_warn_first_body">このアプリから通知が届くたびに、LED アレイがその時間ずっと点灯します。電池を消費し、標準の HiLight の動作をはるかに超えます。</string>
+    <!-- "Every notification from this app would keep the lights on for that long, which costs battery and is far beyond what stock HiLight does." -->
+    <string name="rules_duration_warn_first_body">このアプリから通知が届くたびに、LED がその時間ずっと点灯します。電池を消費し、標準の HiLight の動作をはるかに超えます。</string>
     <!-- "Are you sure?" -->
     <string name="rules_duration_warn_second_title">本当に設定しますか</string>
     <!-- "A busy app can fire often, so the LEDs may end up lit most of the time. You can turn this
          back down at any time." -->
     <string name="rules_duration_warn_second_body">通知の多いアプリでは頻繁に発動するため、LED がほとんどの時間点灯したままになることがあります。設定はいつでも戻せます。</string>
 
-    <!-- Last thing read before Save, when the edit would land on top of another rule -->
-    <!-- "An existing rule for this app already covers that, and saving will replace its settings with
-         these." -->
-    <string name="rules_replace_warning">保存すると、同じ対象の既存ルールが置き換わります。</string>
+    <!-- "Another While open rule for this app is already on, and only one of them can light." -->
+    <string name="rules_while_open_duplicate_warning">このアプリにはオンの「アプリ表示中」ルールが既にあり、点灯するのはどちらか一方だけです。</string>
+    <string name="rules_copy_replace_warning">保存すると、このアプリの既存のルールが置き換えられます。</string>
+    <!-- "While open rules can't light while “Main style only while the screen is off” is on." -->
+    <string name="rules_while_open_screen_off_warning">「基本スタイルは画面消灯時のみ」がオンの間、「アプリ表示中」ルールは点灯しません。</string>
 
     <!--
         What a per-chat rule matches on, and the repair for a chat id that has gone stale.
@@ -268,13 +286,11 @@
         <item quantity="other">%1$d日前</item>
     </plurals>
 
-    <!-- プライバシー アクティビティ ルール -->
-    <string name="privacy_section_title">プライバシー アクティビティ</string>
-    <string name="privacy_intro">Android がマイクまたはカメラの使用中を示している間、HiLight を動作させます。</string>
-    <string name="privacy_default_summary">初期設定は 10 秒点灯、10 秒休止、最大 1 分です。</string>
-    <string name="privacy_add">プライバシー アクティビティを追加</string>
-    <string name="privacy_add_for_app">このアプリのプライバシー アクティビティを追加</string>
-    <string name="privacy_choose_activity">アクティビティを選択</string>
+    <!-- マイクとカメラのルール -->
+    <string name="privacy_section_title">マイクとカメラ</string>
+    <string name="privacy_add">マイク・カメラの点灯を追加</string>
+    <string name="privacy_add_for_app">このアプリのマイク・カメラの点灯を追加</string>
+    <string name="privacy_choose_activity">マイクとカメラのどちらですか</string>
     <string name="privacy_microphone">マイク</string>
     <string name="privacy_camera">カメラ</string>
     <string name="privacy_microphone_active">マイク使用中</string>
@@ -286,7 +302,7 @@
     <string name="privacy_light_time">点灯時間</string>
     <string name="privacy_allow_long_light">30 秒を超える点灯を許可</string>
     <string name="privacy_long_warn_first_title">30 秒より長く点灯しますか</string>
-    <string name="privacy_long_warn_first_body">1 分間の通知時間の大部分で LED アレイが動作します。短い点灯時間と十分な休止時間を推奨します。</string>
+    <string name="privacy_long_warn_first_body">1 分間の通知時間の大部分で LED が動作します。短い点灯時間と十分な休止時間を推奨します。</string>
     <string name="privacy_long_warn_second_title">長い点灯時間を使用しますか</string>
     <string name="privacy_long_warn_second_body">このハードウェアでの長時間の連続使用は検証されていません。最大 1 分の制限は引き続き適用されます。</string>
     <string name="privacy_cooldown">休止時間</string>
@@ -297,18 +313,38 @@
     <string name="privacy_one_minute_cap">使用終了時または 1 分後に停止し、録画前の撮影画面でも反応することがあります。</string>
     <string name="rules_export">ルールを書き出す</string>
     <string name="rules_import">ルールを読み込む</string>
-    <string name="rules_backup_privacy">このファイルにはルールに保存されたアプリ名、連絡先・チャット名、チャットID、キーワード条件が含まれます。通知履歴は含まれません。個人情報として保管してください。書き出しますか？</string>
+    <string name="rules_backup_privacy">このファイルにはルールに保存されたアプリ名、連絡先・チャット名、チャットID、キーワード条件が含まれます。通知履歴は含まれません。マイクとカメラのルールは含まれません。個人情報として保管してください。書き出しますか？</string>
     <string name="rules_backup_exported">ルールを書き出しました。ファイルを安全に保管してください。</string>
-    <string name="rules_backup_failed">バックアップに失敗したため、競合のない 1 MB 以下のルールファイルか確認してください。</string>
-    <string name="rules_import_confirm">%1$d件のルールを読み込みますか？既存のルールは変更されません。同一のルールはスキップされ、競合がある場合は読み込みを中止します。有効状態と一致条件も復元されます。</string>
-    <string name="rules_import_done">%1$d件を追加し、既存の%2$d件をスキップしました。</string>
+    <!-- "Couldn't save the file. Try again or pick a different folder." -->
+    <string name="rules_export_failed">ファイルを保存できませんでした。もう一度試すか、別のフォルダーを選んでください。</string>
+    <string name="rules_export_keyword_too_long">%1$s のルールのキーワードが 4,096 文字を超えています。短くしてから、もう一度書き出してください。</string>
+    <string name="rules_keyword_too_long">長すぎるため書き出せません。4,096 文字以内に短くしてください。</string>
+    <string name="rules_backup_failed">バックアップに失敗したため、1 MB 以下の有効な HiLight ルールファイルか確認してください。</string>
+    <plurals name="rules_import_confirm">
+        <item quantity="other">%1$d件のルールを読み込みますか？既存のルールは変更されません。同一のルールはスキップされ、内容が異なる場合は保存済みのルールを残します。有効状態と一致条件も復元されます。</item>
+    </plurals>
+    <plurals name="rules_import_added">
+        <item quantity="other">%1$d件を追加しました。</item>
+    </plurals>
+    <plurals name="rules_import_skipped">
+        <item quantity="other">既存の%1$d件をスキップしました。</item>
+    </plurals>
+    <!-- "Not imported: it would make %1$d rules, over the limit of %2$d." -->
+    <plurals name="rules_import_too_many">
+        <item quantity="other">読み込むとルールが%1$d件になり、上限の%2$d件を超えるため読み込みませんでした。</item>
+    </plurals>
     <string name="rules_group">%1$s · %2$d件のルール</string>
     <string name="rules_move_up">上へ</string>
     <string name="rules_move_down">下へ</string>
-    <string name="rules_priority_hint">会話、キーワード、アプリ全体の順に一致し、同じ順位では上のルールが優先されます。</string>
+    <string name="rules_priority_hint">チャット、キーワード、アプリ全体の順に一致し、同じ順位では上のルールが優先されます。</string>
     <string name="rules_app_color">アプリアイコンの色を使う</string>
     <string name="rules_app_color_hint">アプリのアイコンの色を使い、取得できない場合は保存した色を使います。</string>
     <string name="rules_repeat_sleep_hint">スリープ中はリマインダーが遅れることがありますが、遅れた分をまとめて再生することはありません。</string>
     <string name="rules_repeat_pulse_hint">点灯が長いほど最短間隔も長くなり、80% 以上の時間は消灯します。</string>
     <string name="rules_keyword_summary">テキストに含む: %1$s</string>
+    <!-- "Kept your saved version of %1$d rules that differ from the backup: %2$s" -->
+    <plurals name="rules_import_conflicts">
+        <item quantity="other">バックアップと内容が異なる%1$d件は保存済みのルールを残しました：%2$s</item>
+    </plurals>
+
 </resources>

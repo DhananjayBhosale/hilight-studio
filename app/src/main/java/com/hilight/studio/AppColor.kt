@@ -17,6 +17,11 @@ object AppColor {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>): Boolean = size > 64
     }
 
+    /** [rule] in the icon colour of [packageName] if it asks for that; a random colour wins over it. */
+    suspend fun applyTo(rule: AppRule, context: Context, packageName: String = rule.pkg): AppRule =
+        if (!rule.useAppColor || rule.randomColor) rule
+        else rule.copy(color = colorFor(context, packageName) ?: rule.color)
+
     /** Package queries, drawing and sampling all run off the UI thread; concurrent requests coalesce. */
     suspend fun colorFor(context: Context, packageName: String): Int? = withContext(Dispatchers.IO) {
         mutex.withLock {

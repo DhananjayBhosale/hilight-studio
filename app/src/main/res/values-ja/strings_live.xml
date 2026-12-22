@@ -19,16 +19,17 @@
     <!-- Hero card: what HiLight is doing right now. %1$s is the pattern name. -->
     <!-- "HiLight not available" — said of a non-Pro Pixel, so it is "unsupported", not "busy" -->
     <string name="live_status_unavailable">HiLight 非対応</string>
-    <!-- "Testing · %1$s" -->
-    <string name="live_status_testing">テスト中 · %1$s</string>
     <!-- "HiLight · %1$s" — the product name carries the line, so nothing to translate -->
     <string name="live_status_on">HiLight · %1$s</string>
-    <!-- "HiLight is with the system" — the phone's own effects have the array, which is the normal
-         resting state and not a fault, so the Japanese names the system as the one in control -->
-    <string name="live_status_system">HiLight はシステムが制御中</string>
+    <!-- "HiLight Studio is off" -->
+    <string name="live_status_system">HiLight Studio はオフです</string>
+    <!-- "Auto-off · %1$s" -->
+    <string name="live_status_auto_off">自動オフ · %1$s</string>
+    <!-- "Rules only" — follows "HiLight · " in the headline, and is the tile's second line -->
+    <string name="live_rules_only">ルールのみ</string>
     <!-- "Not connected" -->
     <string name="live_status_not_connected">未接続</string>
-    <!-- "Open Setup" (accessibility action label) -->
+    <!-- "Open Setup" (button, and the pill's accessibility action label) -->
     <string name="live_status_open_setup">設定を開く</string>
     <!-- "Paused · %1$s" -->
     <string name="live_status_paused">一時停止中 · %1$s</string>
@@ -37,54 +38,48 @@
 
     <!-- The line under the hero. %1$s is the model name, or "this device" on a phone HiLight has no
          drawing for. A space is kept after the placeholder, as in strings_main.xml. -->
-    <!-- "%1$s has no HiLight array — the feature is Pro-only." -->
-    <string name="live_hint_no_array">%1$s には HiLight の LED アレイがないため、Pro モデル専用の機能です。</string>
-    <!-- "Connect a renderer in Setup to drive the array." -->
-    <string name="live_hint_no_renderer">LED アレイを制御するには、設定タブでレンダラーを接続してください。</string>
+    <!-- "%1$s has no HiLight lights — the feature is Pro-only." -->
+    <string name="live_hint_no_array">%1$s には HiLight の LED がありません。Pro モデル専用の機能です。</string>
+    <!-- "Connect HiLight in Setup to use the lights." -->
+    <string name="live_hint_no_renderer">LED を使うには、設定タブで HiLight を接続してください。</string>
     <!-- "Turn the phone over to see it for real." -->
     <string name="live_hint_look">実際の点灯を見るには、端末を裏返してください。</string>
-    <!-- "Take over the array with the switch below." -->
-    <string name="live_hint_take_over">下のスイッチで LED アレイの制御を引き継げます。</string>
+    <!-- "Your Pixel controls the lights. Turn on the switch to use HiLight Studio." -->
+    <string name="live_hint_take_over">現在は Pixel が LED を制御しています。スイッチをオンにすると HiLight Studio を使えます。</string>
+    <!-- "The lights stay off until a rule or signal turns them on." -->
+    <string name="live_hint_rules_only">ルールまたは端末の状態による通知があるまで、LED は消灯します。</string>
+    <!-- "Choose a style" (button) -->
+    <string name="live_choose_style">スタイルを選ぶ</string>
 
     <!-- Master switch -->
-    <!-- "Driving HiLight" — this app is the one driving it -->
-    <string name="live_toggle_driving">HiLight を制御中</string>
-    <!-- "System has HiLight" — the mirror of the line above, with the system as the subject -->
-    <string name="live_toggle_system">システムが HiLight を制御中</string>
+    <!-- "Use HiLight Studio" -->
+    <string name="live_toggle">HiLight Studio を使う</string>
 
     <!-- Why the array is dark while the switch is on. These are the full explanations; the two-word
          forms the tile shows are suppression_* in strings_common.xml. -->
-    <!-- "Quiet hours: the array stays dark until your window ends." -->
-    <string name="live_suppressed_quiet_hours">サイレント時間のため、設定した時間帯が終わるまで LED アレイは消灯します。</string>
+    <!-- "Quiet hours: the lights stay off until your window ends." -->
+    <string name="live_suppressed_quiet_hours">消灯する時間帯のため、終了時刻まで LED は消灯します。</string>
     <!-- "Battery is low, so the array is paused. Charging resumes it." -->
     <string name="live_suppressed_low_battery">電池残量が少ないため、充電するまで一時停止しています。</string>
-    <!-- "Battery Saver is on, so the array is paused." -->
-    <string name="live_suppressed_power_saver">バッテリーセーバーがオンのため、LED アレイを一時停止しています。</string>
+    <!-- "Battery Saver is on, so the lights are paused." -->
+    <string name="live_suppressed_power_saver">バッテリーセーバーがオンのため、LED を一時停止しています。</string>
     <!-- "Set to light only while the screen is off." -->
     <string name="live_suppressed_screen_on">画面消灯時のみ点灯する設定になっています。</string>
     <!-- "Waiting for the phone to be face down. The LED array stays fully off." -->
     <string name="live_suppressed_not_face_down">端末を伏せるまで消灯しています。</string>
 
     <!-- The safety limits, said out loud so that a dark array never reads as a fault. In the
-         countdown %1$d is the seconds left and %2$d the percentage of the duty allowance spent. The
+         countdown %1$d is the seconds left. The
          seconds unit is written into the line rather than taken from duration_seconds, and it sits
          tight against the number there exactly as duration_seconds does. -->
     <!-- "Resting to protect the LEDs — they have been lit too much recently." -->
     <string name="live_safety_resting">直近の点灯時間が長すぎたため、LED を保護するため休止しています。</string>
-    <!-- "Auto-off reached. Change the style or flip the switch to light it again." -->
-    <string name="live_safety_timed_out">自動オフになったため、スイッチかスタイルを切り替えると再点灯します。</string>
-    <!-- "Auto-off in %1$ds · duty used %2$d%%" — "used" is left implied: the line has to stay on one
-         row next to the pid caption -->
-    <string name="live_safety_countdown">自動オフまで %1$d秒 · 点灯時間 %2$d%%</string>
-
-    <!-- Renderer diagnostics under the countdown. %1$d is the process id, %2$s one of the two
-         session states below. "pid" stays as it is: it is what the reader would search for. -->
-    <!-- "renderer pid %1$d · %2$s" -->
-    <string name="live_renderer_pid">レンダラー pid %1$d · %2$s</string>
-    <!-- "session open" -->
-    <string name="live_session_open">セッションあり</string>
-    <!-- "session closed" -->
-    <string name="live_session_closed">セッションなし</string>
+    <!-- "Auto-off reached." -->
+    <string name="live_safety_timed_out">自動オフになりました。</string>
+    <!-- "Light again" (button) -->
+    <string name="live_light_again">もう一度点灯</string>
+    <!-- "Turns off in %1$ds" -->
+    <string name="live_safety_countdown">あと %1$d秒で消灯</string>
 
     <!-- One-tap effects. The tiles borrow the pattern names from strings_common.xml, except that a
          third of a row is too narrow for ランダムな色. -->
@@ -93,6 +88,12 @@
     <!-- "Fires for four seconds on the real LEDs, then returns to your style." -->
     <!-- "Random" — the tile is a third of a row wide, so the 色 of pattern_random is dropped -->
     <string name="live_test_random">ランダム</string>
+    <!-- "Turn HiLight on first." -->
+    <string name="live_tests_turn_on_first">先に HiLight をオンにしてください。</string>
+    <!-- "Use this style" (action on the bar that shows the effect's name) -->
+    <string name="live_use_style">このスタイルを使う</string>
+    <!-- "Main style changed" -->
+    <string name="live_main_style_changed">基本スタイルを変更しました</string>
 
     <!-- The rules list. %1$d is how many rules are on. In the per-rule line %1$s is the colour or
          pattern and %2$s is what sets the rule off; the source order reads naturally in Japanese, so
@@ -101,8 +102,6 @@
     <string name="live_rules_title">アプリ別ルール</string>
     <!-- "%1$d on" -->
     <string name="live_rules_on_count">%1$d 件オン</string>
-    <!-- "Nothing yet. Add per-app colours in the Apps tab." -->
-    <string name="live_rules_empty">アプリタブでアプリ別の色を追加できます。</string>
     <!-- "%1$s · %2$s" -->
     <string name="live_rule_summary">%1$s · %2$s</string>
     <!-- "random" -->
@@ -111,6 +110,8 @@
     <string name="live_rule_notify">通知</string>
     <!-- "in app" — the trigger is the app being in use, not something inside it -->
     <string name="live_rule_in_app">使用中</string>
+    <!-- "off" -->
+    <string name="live_rule_off">オフ</string>
 
     <!-- Quick Settings tile. Its label is set from the service, not taken from the manifest, because
          a tile has room for the feature name and not the full app name. tile_off is the state of the
@@ -118,14 +119,13 @@
          Japanese it is a different word: 消灯 for the dark array, オフ for the pattern. -->
     <!-- "HiLight" — product name -->
     <string name="tile_label">HiLight</string>
-    <!-- "No renderer" — レンダラー未接続 is eight characters and the subtitle truncates, so the
-         renderer is left implied, matching main_not_connected -->
+    <!-- "Not connected" — matches main_not_connected -->
     <string name="tile_no_renderer">未接続</string>
     <!-- "Off" — the array is dark, not the Off pattern selected -->
     <string name="tile_off">消灯</string>
     <!-- "Resting" -->
     <string name="tile_resting">休止中</string>
-    <!-- "Timed out" — what ran out is the auto-off timer, so the subtitle names it -->
+    <!-- "Auto-off" — what ran out is the auto-off timer, so the subtitle names it -->
     <string name="tile_timed_out">自動オフ</string>
 
     <!-- The colour picker. widget_colour is the heading it falls back to when a caller does not name

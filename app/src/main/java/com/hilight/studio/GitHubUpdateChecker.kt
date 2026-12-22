@@ -97,27 +97,67 @@ internal object GitHubUpdateChecker {
         val version: ReleaseVersion,
     )
 
-    private data class ReleaseVersion(
+    /**
+     * major.minor.patch plus semantic-version pre-release identifiers, so 1.0.19-rc.1 < 1.0.19-rc.2
+     * < 1.0.19. The old "-experimental" tags were finished builds published as GitHub pre-releases,
+     * so that one label counts as no pre-release. Build metadata after "+" is ignored.
+     */
+    internal data class ReleaseVersion(
         val major: Int,
         val minor: Int,
         val patch: Int,
+        val preRelease: List<String> = emptyList(),
     ) : Comparable<ReleaseVersion> {
-        val displayName: String = "$major.$minor.$patch"
+        val displayName: String =
+            "$major.$minor.$patch" + if (preRelease.isEmpty()) "" else "-" + preRelease.joinToString(".")
 
-        override fun compareTo(other: ReleaseVersion): Int =
-            compareValuesBy(this, other, ReleaseVersion::major, ReleaseVersion::minor, ReleaseVersion::patch)
+        override fun compareTo(other: ReleaseVersion): Int {
+            val core = compareValuesBy(
+                this, other, ReleaseVersion::major, ReleaseVersion::minor, ReleaseVersion::patch,
+            )
+            if (core != 0) return core
+            if (preRelease.isEmpty() || other.preRelease.isEmpty()) {
+                // A final release is newer than any of its pre-releases.
+                return other.preRelease.size.coerceAtMost(1) - preRelease.size.coerceAtMost(1)
+            }
+            for (index in 0 until minOf(preRelease.size, other.preRelease.size)) {
+                val order = compareIdentifier(preRelease[index], other.preRelease[index])
+                if (order != 0) return order
+            }
+            return preRelease.size - other.preRelease.size
+        }
 
         companion object {
             private val VERSION_TAG =
-                Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:[-+][0-9A-Za-z.-]+)?$")
+                Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
+
+            private const val FINISHED_BUILD_LABEL = "experimental"
 
             fun parse(value: String): ReleaseVersion? {
                 val match = VERSION_TAG.matchEntire(value.trim()) ?: return null
+                val preRelease = match.groupValues[4]
+                    .takeUnless { it.isEmpty() || it == FINISHED_BUILD_LABEL }
+                    ?.split('.')
+                    ?: emptyList()
+                if (preRelease.any { it.isEmpty() }) return null
                 return ReleaseVersion(
                     major = match.groupValues[1].toIntOrNull() ?: return null,
                     minor = match.groupValues[2].toIntOrNull() ?: return null,
                     patch = match.groupValues[3].toIntOrNull() ?: return null,
+                    preRelease = preRelease,
                 )
+            }
+
+            /** Numeric identifiers compare as numbers and sort before alphanumeric ones. */
+            private fun compareIdentifier(a: String, b: String): Int {
+                val an = a.toLongOrNull()
+                val bn = b.toLongOrNull()
+                return when {
+                    an != null && bn != null -> an.compareTo(bn)
+                    an != null -> -1
+                    bn != null -> 1
+                    else -> a.compareTo(b)
+                }
             }
         }
     }

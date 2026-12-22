@@ -1,5 +1,6 @@
 package com.hilight.studio
 
+import android.app.Notification
 import org.json.JSONObject
 
 /**
@@ -49,6 +50,100 @@ data class ConversationRef(
 
         /** How many conversations are remembered before the oldest are dropped. */
         const val MAX_REMEMBERED = 300
+    }
+}
+
+/**
+ * [list] with [incoming] folded in, newest first and capped.
+ *
+ * Which row a sighting belongs to is decided by the same ladder the matcher climbs: two keys settle
+ * it outright, and only when one side has none does the normalised name get a say. Exactly one row
+ * is ever updated, which is what stops a keyless sighting from merging two chats that their keys
+ * had told apart — two contacts really can be saved under the same name.
+ */
+internal fun mergeConversation(
+    list: List<ConversationRef>,
+    incoming: ConversationRef,
+): List<ConversationRef> {
+    val slot = list.indexOfFirst { old ->
+        if (old.pkg != incoming.pkg) return@indexOfFirst false
+        // Two keys settle it outright: equal is the same chat, different is a different chat
+        // whatever the two names happen to say.
+        if (incoming.key != null && old.key != null) return@indexOfFirst incoming.key == old.key
+        sameName(incoming, old)
+    }
+    val out = ArrayList<ConversationRef>(list.size + 1)
+    list.forEachIndexed { i, old ->
+        if (i == slot) {
+            // The newer sighting owns the name and the group flag — a renamed contact should show
+            // its new name in the picker — while the timestamp only ever moves forward and a key,
+            // once learned, is never handed back: it is the one matcher a rename cannot break.
+            out += incoming.copy(
+                key = incoming.key ?: old.key,
+                lastSeenMs = maxOf(incoming.lastSeenMs, old.lastSeenMs),
+            )
+            return@forEachIndexed
+        }
+        // A keyed sighting also clears out the keyless row the same chat left behind from before
+        // its app got round to posting a shortcutId. That row would otherwise sit in the picker as
+        // a second, weaker copy of one chat, with nothing on screen to say which of the two will
+        // still work once the contact is renamed.
+        val redundant = incoming.key != null && old.key == null &&
+            old.pkg == incoming.pkg && sameName(incoming, old)
+        if (!redundant) out += old
+    }
+    if (slot < 0) out += incoming
+    return out.sortedByDescending { it.lastSeenMs }.take(ConversationRef.MAX_REMEMBERED)
+}
+
+/** Names compared exactly as the matcher compares them, so the picker agrees with what will fire. */
+private fun sameName(a: ConversationRef, b: ConversationRef): Boolean {
+    val n = ConversationMatch.normalise(a.name)
+    return n.isNotEmpty() && n == ConversationMatch.normalise(b.name)
+}
+
+/**
+ * Picker names kept in memory only (C-6): a title from an app that isn't a chat and has no rule may
+ * be message content, so it is offered in the picker but never written to prefs.
+ *
+ * Bounded by the picker list it describes (finding 8). Before, an id stayed here after its row was
+ * trimmed past [ConversationRef.MAX_REMEMBERED] or renamed, so a busy phone grew this set without
+ * limit until the process died. [prune] after every merge drops ids that no row carries any more.
+ */
+internal class UnsavedConversations {
+    private val ids = HashSet<String>()
+
+    val size: Int get() = ids.size
+
+    /** Records [ref] before it is merged into [before]. */
+    fun note(ref: ConversationRef, persistable: Boolean, before: List<ConversationRef>) {
+        val id = idOf(ref)
+        if (persistable || continuesSavedChat(ref, before)) {
+            ids.remove(id)
+        } else if (before.none { idOf(it) == id }) {
+            ids.add(id)
+        }
+    }
+
+    /** Keeps only ids that still name a row of [current]. */
+    fun prune(current: List<ConversationRef>) {
+        if (ids.isEmpty()) return
+        ids.retainAll(current.mapTo(HashSet(), ::idOf))
+    }
+
+    fun isSaved(ref: ConversationRef): Boolean = idOf(ref) !in ids
+
+    fun clear() = ids.clear()
+
+    /** A renamed sighting of a chat already saved under its key keeps that chat saved. */
+    private fun continuesSavedChat(ref: ConversationRef, before: List<ConversationRef>): Boolean {
+        val key = ref.key ?: return false
+        return before.any { it.pkg == ref.pkg && it.key == key && isSaved(it) }
+    }
+
+    companion object {
+        fun idOf(ref: ConversationRef): String =
+            ref.pkg + '\u0000' + ref.name.lowercase(java.util.Locale.ROOT)
     }
 }
 
@@ -105,6 +200,13 @@ data class MessageInfo(
     val readFailed: Boolean = false,
     /** Set from Android notification ranking; unknown ranking preserves existing behavior. */
     val isSilent: Boolean = false,
+    /**
+     * `Notification.FLAG_ONLY_ALERT_ONCE`: the app asks Android to alert only for the first post of
+     * this notification and stay silent on its updates (a live score, a timer, a download).
+     */
+    val isOnlyAlertOnce: Boolean = false,
+    /** `Notification.category`, when the app set one. */
+    val category: String? = null,
 ) {
     /**
      * True when this looks like a chat the user could write a per-contact rule for.
@@ -118,6 +220,19 @@ data class MessageInfo(
      */
     val isConversation: Boolean
         get() = !isGroupSummary && (isMessagingStyle || shortcutId != null || !sender.isNullOrBlank())
+
+    /**
+     * Whether the chat picker may offer this notification's title as a chat (UX-2).
+     *
+     * A real chat (see [isConversation]) always may. A plain notification may too, because Slack and
+     * Discord put the chat in the title and nowhere else, but not when it clearly isn't one: a group
+     * summary, an ongoing notification, an update the app marked only-alert-once (a score, a
+     * download), or a category no chat uses (progress, navigation, an alarm…). Email and calls stay,
+     * since they name a person.
+     */
+    val isOfferedAsChat: Boolean
+        get() = !isGroupSummary && !isOngoing &&
+            (isConversation || (!isOnlyAlertOnce && category !in NON_CHAT_CATEGORIES))
 
     val isGroup: Boolean get() = !conversationTitle.isNullOrBlank()
 
@@ -156,6 +271,25 @@ data class MessageInfo(
         if (isGroupSummary) append("\ngroup summary (ignored)")
     }
 }
+
+/** Notification categories no chat app uses for a message. */
+private val NON_CHAT_CATEGORIES = setOf(
+    Notification.CATEGORY_PROGRESS,
+    Notification.CATEGORY_TRANSPORT,
+    Notification.CATEGORY_SERVICE,
+    Notification.CATEGORY_STATUS,
+    Notification.CATEGORY_SYSTEM,
+    Notification.CATEGORY_ERROR,
+    Notification.CATEGORY_ALARM,
+    Notification.CATEGORY_STOPWATCH,
+    Notification.CATEGORY_NAVIGATION,
+    Notification.CATEGORY_LOCATION_SHARING,
+    Notification.CATEGORY_WORKOUT,
+    Notification.CATEGORY_RECOMMENDATION,
+    Notification.CATEGORY_PROMO,
+    Notification.CATEGORY_EVENT,
+    Notification.CATEGORY_REMINDER,
+)
 
 /** How a rule matched, best first. Also the tie-breaker when several rules could fire. */
 enum class MatchStrength(val score: Int) {
@@ -270,9 +404,13 @@ object ConversationMatch {
      */
     fun resolveWith(rules: List<AppRule>, info: MessageInfo): Pair<AppRule, MatchStrength>? {
         if (info.isGroupSummary) return null
-        val candidates = rules.filter {
+        // A rule whose text condition this notification doesn't meet takes no part at all.
+        // In the order the Rules screen shows them, grouped by app, so "the top one wins" is the
+        // top one on screen: the raw list can interleave groups, and nothing on screen says so.
+        val candidates = rules.groupBy { it.pkg }.values.flatten().filter {
             it.enabled && it.trigger == Trigger.NOTIFICATION &&
-                !(it.isCatchAll && info.pkg in it.excludedPackages)
+                !(it.isCatchAll && info.pkg in it.excludedPackages) &&
+                matchesRuleKeyword(it, info)
         }
         fun accepted(rule: AppRule, strength: MatchStrength): Pair<AppRule, MatchStrength>? =
             if (rule.ignoreSilent && info.isSilent) null else rule to strength
@@ -287,6 +425,13 @@ object ConversationMatch {
             }
             .maxWithOrNull(compareBy({ it.second.score }, { it.third }))
         if (best != null) return accepted(best.first, best.second)
+
+        // Text rules next, for this app or for Any app alike, the top one winning: the order the
+        // editor states ("chat rules, then text rules, then the app rule"). An "Any app, contains
+        // URGENT" rule used to count as a catch-all and lose to the app's own rule (FAIL-9).
+        candidates.firstOrNull {
+            !it.isConversationRule && it.keyword.isNotBlank() && (it.pkg == info.pkg || it.isCatchAll)
+        }?.let { return accepted(it, if (it.isCatchAll) MatchStrength.CATCH_ALL else MatchStrength.APP) }
 
         candidates.firstOrNull { it.pkg == info.pkg && !it.isConversationRule }
             ?.let { return accepted(it, MatchStrength.APP) }
@@ -307,8 +452,11 @@ object ConversationMatch {
      */
     fun isNewer(info: MessageInfo, lastStampMs: Long?): Boolean {
         if (lastStampMs == null) return true
-        val stamp = if (info.messageStampMs > 0) info.messageStampMs else info.postTimeMs
-        return stamp > lastStampMs
+        if (info.messageStampMs > 0) return info.messageStampMs > lastStampMs
+        // No message stamp, so this is Android's own post time, which it sets afresh on every post.
+        // Only the very same post comes back with the same one; an earlier one means the clock was
+        // set back, and treating that as a re-post silenced the notification until the clock caught up.
+        return info.postTimeMs != lastStampMs
     }
 
     /**
@@ -330,4 +478,53 @@ object ConversationMatch {
     /** The stamp to remember for [info] once it has been handled. */
     fun stampOf(info: MessageInfo): Long =
         if (info.messageStampMs > 0) info.messageStampMs else info.postTimeMs
+
+    /**
+     * What the listener remembers about a notification key it acted on. [textRules] holds the ids of
+     * the text rules this notification has already matched.
+     */
+    data class SeenPost(val stampMs: Long, val contentHash: Int, val textRules: Set<String> = emptySet())
+
+    fun seenPostOf(info: MessageInfo): SeenPost = SeenPost(stampOf(info), contentHash(info))
+
+    private fun contentHash(info: MessageInfo): Int =
+        listOf(info.sender, info.conversationTitle, info.title, info.text).hashCode()
+
+    /**
+     * Whether [info] is a post to act on, given what was recorded for its key ([seen], null when the
+     * key is new).
+     *
+     * - A re-post flagged ONLY_ALERT_ONCE is never new (FAIL-8): Android itself stays silent on such
+     *   updates, so a live score or a download would otherwise pulse on every update. The one
+     *   exception, a text rule it reaches for the first time, is [nextSeen]'s.
+     * - A chat notification whose messages carry no time of their own falls back to the post time,
+     *   which moves on every re-post; it is new only when its newest message changed as well.
+     * - Anything else needs a newer stamp, so a plain update without the flag still flashes, as
+     *   Android alerts for it too.
+     */
+    fun isNewPost(info: MessageInfo, seen: SeenPost?): Boolean = when {
+        seen == null -> true
+        info.isOnlyAlertOnce -> false
+        info.messageStampMs <= 0 && (info.isMessagingStyle || !info.sender.isNullOrBlank()) ->
+            isNewer(info, seen.stampMs) && contentHash(info) != seen.contentHash
+        else -> isNewer(info, seen.stampMs)
+    }
+
+    /**
+     * What to remember when [info] should be acted on, or null when it should be skipped. [rule] is the
+     * rule that wins for it, if any.
+     *
+     * An ONLY_ALERT_ONCE update is not a new post, but its text can reach a text rule the first post
+     * did not: "Order placed" becomes "Order delivered". That rule gets its one flash; later updates
+     * that match it again stay dark.
+     */
+    fun nextSeen(info: MessageInfo, seen: SeenPost?, rule: AppRule?): SeenPost? {
+        val textRule = rule?.takeIf { it.keyword.isNotBlank() }?.id
+        if (isNewPost(info, seen)) return seenPostOf(info).copy(textRules = setOfNotNull(textRule))
+        if (seen == null || !info.isOnlyAlertOnce || textRule == null || textRule in seen.textRules) return null
+        return seenPostOf(info).copy(
+            stampMs = maxOf(seen.stampMs, stampOf(info)),
+            textRules = seen.textRules + textRule,
+        )
+    }
 }

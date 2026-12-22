@@ -21,6 +21,16 @@ internal const val SHIZUKU_RECOVERY_CHANNEL = "shizuku_recovery"
 internal const val OPEN_SETUP_ACTION = "com.hilight.studio.OPEN_SETUP"
 private const val RECOVERY_ID = 56
 
+/**
+ * Opens the app on Setup, from the recovery notice and the Quick Settings tile. An activity that
+ * already exists is kept, with its saved state, and gets this in [MainActivity.onNewIntent].
+ */
+internal fun openSetupIntent(context: Context): Intent =
+    Intent(context, MainActivity::class.java).setAction(OPEN_SETUP_ACTION).addFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+    )
+
 internal fun shizukuUnavailableForNotice(state: ShizukuBackend.State, managerAlive: Boolean): Boolean =
     !managerAlive && state in setOf(ShizukuBackend.State.NOT_RUNNING,
         ShizukuBackend.State.NOT_INSTALLED, ShizukuBackend.State.FAILED)
@@ -91,9 +101,7 @@ class ShizukuRecoveryNotification(private val context: Context) {
         manager.createNotificationChannel(NotificationChannel(SHIZUKU_RECOVERY_CHANNEL,
             context.getString(R.string.shizuku_recovery_channel), NotificationManager.IMPORTANCE_DEFAULT))
         if (manager.getNotificationChannel(SHIZUKU_RECOVERY_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return
-        val intent = Intent(context, MainActivity::class.java).setAction(OPEN_SETUP_ACTION)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pending = PendingIntent.getActivity(context, RECOVERY_ID, intent,
+        val pending = PendingIntent.getActivity(context, RECOVERY_ID, openSetupIntent(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val body = context.getString(R.string.shizuku_recovery_body)
         runCatching {

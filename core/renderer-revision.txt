@@ -1,0 +1,9 @@
+# Renderer implementation revision and the SHA-256 of the code that runs in the renderer process
+# (core/src/com/hilight/core/*.java, HiLightUserService.java, IHiLightService.aidl), checked by
+# RendererRevisionGuardTest. When that code changes: bump RendererContract.IMPLEMENTATION_REVISION
+# and add a new line with the hash the test prints. Never edit an existing line.
+10 9675ef24239c9a4330fb7e7f68da54a9eb4972f5f19ea3888aea97ccf73f447e
+11 664390eb7c44fc226dcd533d9fb72ee138e53db8b281e908a0e98c6d699b4984
+12 b3b121e22aa5087dc70d7d23f2a0afcccc485f40870f5ac9266ca864db463568
+13 c4d3340cda968010ccccbc0f4d423dd426e838c7dc56cfaeeb600cd886866bf1
+14 8ef13a86148a5a5f13c014bbed1b48e1f749f9c96d91621b292997fcd965f1aa

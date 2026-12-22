@@ -13,7 +13,8 @@ class GlyphPatternsTest {
     @Test
     fun `new patterns render the same preview and device frames across timing and brightness`() {
         for (pattern in patterns) for (speed in listOf(60, 1000, 3370)) {
-            for (brightness in listOf(0f, 0.4f, 1f)) {
+            // The lowest always-on brightness is now 5% (NIT-8); 0 is no longer a look anyone saves.
+            for (brightness in listOf(Ambient.MIN_BRIGHTNESS, 0.4f, 1f)) {
                 val look = Ambient(pattern = pattern, speedMs = speed, brightness = brightness,
                     color = 0xFF20E676.toInt())
                 for (time in (0L..7000L step 37L) + listOf(60_000L, 8_000_000_000L)) {

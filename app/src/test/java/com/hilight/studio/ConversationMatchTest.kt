@@ -1,5 +1,6 @@
 package com.hilight.studio
 
+import android.app.Notification
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,8 +87,8 @@ class ConversationMatchTest {
 
     @Test
     fun `case and surrounding whitespace fall away`() {
-        assertEquals("sujay", ConversationMatch.normalise("  SUJAY  "))
-        assertEquals(ConversationMatch.normalise("Sujay"), ConversationMatch.normalise("sujay"))
+        assertEquals("robin", ConversationMatch.normalise("  ROBIN  "))
+        assertEquals(ConversationMatch.normalise("Robin"), ConversationMatch.normalise("robin"))
     }
 
     @Test
@@ -95,20 +96,20 @@ class ConversationMatchTest {
         // the reported case: a contact saved with a flag after the name, matched against a rule made
         // from the contact picker, which never carries the flag
         assertEquals(
-            ConversationMatch.normalise("Sujay"),
-            ConversationMatch.normalise("Sujay $FLAG"),
+            ConversationMatch.normalise("Robin"),
+            ConversationMatch.normalise("Robin $FLAG"),
         )
     }
 
     @Test
     fun `brackets and punctuation are not part of the name`() {
         assertEquals(
-            ConversationMatch.normalise("Sujay work"),
-            ConversationMatch.normalise("Sujay (work)"),
+            ConversationMatch.normalise("Robin work"),
+            ConversationMatch.normalise("Robin (work)"),
         )
         assertEquals(
-            ConversationMatch.normalise("Sujay Kumar"),
-            ConversationMatch.normalise("Sujay-Kumar"),
+            ConversationMatch.normalise("Robin Sample"),
+            ConversationMatch.normalise("Robin-Sample"),
         )
     }
 
@@ -139,8 +140,8 @@ class ConversationMatchTest {
         assertEquals(
             MatchStrength.KEY,
             ConversationMatch.strength(
-                convoRule(name = "Sujay", key = "chat-sujay"),
-                notif(shortcutId = "chat-sujay", sender = "Sujay"),
+                convoRule(name = "Robin", key = "chat-robin"),
+                notif(shortcutId = "chat-robin", sender = "Robin"),
             ),
         )
     }
@@ -152,8 +153,8 @@ class ConversationMatchTest {
         // sides settles it, and no amount of name similarity may override that.
         assertNull(
             ConversationMatch.strength(
-                convoRule(name = "Sujay", key = "chat-sujay-personal"),
-                notif(shortcutId = "chat-sujay-work", sender = "Sujay"),
+                convoRule(name = "Robin", key = "chat-robin-personal"),
+                notif(shortcutId = "chat-robin-work", sender = "Robin"),
             ),
         )
     }
@@ -164,8 +165,8 @@ class ConversationMatchTest {
         assertEquals(
             MatchStrength.NAME,
             ConversationMatch.strength(
-                convoRule(name = "Sujay"),
-                notif(shortcutId = "chat-sujay", sender = "Sujay"),
+                convoRule(name = "Robin"),
+                notif(shortcutId = "chat-robin", sender = "Robin"),
             ),
         )
     }
@@ -176,8 +177,8 @@ class ConversationMatchTest {
         assertEquals(
             MatchStrength.NAME,
             ConversationMatch.strength(
-                convoRule(name = "Sujay", key = "chat-sujay"),
-                notif(sender = "Sujay"),
+                convoRule(name = "Robin", key = "chat-robin"),
+                notif(sender = "Robin"),
             ),
         )
     }
@@ -186,28 +187,28 @@ class ConversationMatchTest {
     fun `a key-only rule has no name to fall back to`() {
         assertNull(
             ConversationMatch.strength(
-                convoRule(key = "chat-sujay"),
-                notif(sender = "Sujay"),
+                convoRule(key = "chat-robin"),
+                notif(sender = "Robin"),
             ),
         )
     }
 
     @Test
     fun `a plain app rule is never a conversation match`() {
-        assertNull(ConversationMatch.strength(appRule(), notif(sender = "Sujay")))
-        assertNull(ConversationMatch.strength(catchAll(), notif(sender = "Sujay")))
+        assertNull(ConversationMatch.strength(appRule(), notif(sender = "Robin")))
+        assertNull(ConversationMatch.strength(catchAll(), notif(sender = "Robin")))
     }
 
     // ---------------------------------------------------------------- strength, by name
 
     @Test
     fun `a person rule ignores them speaking in a group`() {
-        // otherwise "green for Sujay" lights up for every group he is in, which is the noisiest
+        // otherwise "green for Robin" lights up for every group he is in, which is the noisiest
         // possible way for the feature to be wrong
         assertNull(
             ConversationMatch.strength(
-                convoRule(name = "Sujay", includeGroups = false),
-                notif(sender = "Sujay", conversationTitle = "Team Rocket", title = "Team Rocket"),
+                convoRule(name = "Robin", includeGroups = false),
+                notif(sender = "Robin", conversationTitle = "Team Rocket", title = "Team Rocket"),
             ),
         )
     }
@@ -217,15 +218,15 @@ class ConversationMatchTest {
         assertEquals(
             MatchStrength.NAME,
             ConversationMatch.strength(
-                convoRule(name = "Sujay", includeGroups = true),
-                notif(sender = "Sujay", conversationTitle = "Team Rocket", title = "Team Rocket"),
+                convoRule(name = "Robin", includeGroups = true),
+                notif(sender = "Robin", conversationTitle = "Team Rocket", title = "Team Rocket"),
             ),
         )
     }
 
     @Test
     fun `a group rule matches whoever speaks in it`() {
-        val message = notif(sender = "Amit", conversationTitle = "Team Rocket", title = "Team Rocket")
+        val message = notif(sender = "Casey", conversationTitle = "Team Rocket", title = "Team Rocket")
         // includeGroups is about following a person into groups, so it must not gate a rule that
         // names the group itself
         assertEquals(
@@ -244,8 +245,8 @@ class ConversationMatchTest {
         assertEquals(
             MatchStrength.NAME,
             ConversationMatch.strength(
-                convoRule(name = "Sujay", pkg = DISCORD),
-                notif(pkg = DISCORD, title = "Sujay", isMessagingStyle = false),
+                convoRule(name = "Robin", pkg = DISCORD),
+                notif(pkg = DISCORD, title = "Robin", isMessagingStyle = false),
             ),
         )
     }
@@ -255,10 +256,10 @@ class ConversationMatchTest {
         assertEquals(
             MatchStrength.CONTAINS,
             ConversationMatch.strength(
-                convoRule(name = "Sujay", pkg = DISCORD),
+                convoRule(name = "Robin", pkg = DISCORD),
                 notif(
                     pkg = DISCORD,
-                    title = "Sujay (#general, My Server)",
+                    title = "Robin (#general, My Server)",
                     isMessagingStyle = false,
                 ),
             ),
@@ -287,16 +288,16 @@ class ConversationMatchTest {
     @Test
     fun `containment obeys the group switch`() {
         // An unnamed WhatsApp group is titled with its members, so the containment branch would fire
-        // a rule for Sujay on that group unless it applies the same guard as the sender branch.
+        // a rule for Robin on that group unless it applies the same guard as the sender branch.
         val group = notif(
-            sender = "Sujay",
-            conversationTitle = "Sujay, Amit, Priya",
-            title = "Sujay, Amit, Priya",
+            sender = "Robin",
+            conversationTitle = "Robin, Casey, Morgan",
+            title = "Robin, Casey, Morgan",
         )
-        assertNull(ConversationMatch.strength(convoRule(name = "Sujay", includeGroups = false), group))
+        assertNull(ConversationMatch.strength(convoRule(name = "Robin", includeGroups = false), group))
         assertEquals(
             MatchStrength.NAME,
-            ConversationMatch.strength(convoRule(name = "Sujay", includeGroups = true), group),
+            ConversationMatch.strength(convoRule(name = "Robin", includeGroups = true), group),
         )
     }
 
@@ -304,20 +305,20 @@ class ConversationMatchTest {
 
     @Test
     fun `a conversation rule beats a plain app rule for the same app`() {
-        val sujay = convoRule(name = "Sujay")
+        val robin = convoRule(name = "Robin")
         val whatsapp = appRule()
         // the app rule first in the list, since that is the order that used to shadow everything
-        val picked = ConversationMatch.resolve(listOf(whatsapp, sujay), notif(sender = "Sujay"))
-        assertEquals(sujay.id, picked?.id)
+        val picked = ConversationMatch.resolve(listOf(whatsapp, robin), notif(sender = "Robin"))
+        assertEquals(robin.id, picked?.id)
     }
 
     @Test
     fun `a shortcut id match beats a name match`() {
-        val byName = convoRule(name = "Sujay")
-        val byKey = convoRule(name = "Sujay", key = "chat-sujay")
+        val byName = convoRule(name = "Robin")
+        val byKey = convoRule(name = "Robin", key = "chat-robin")
         val picked = ConversationMatch.resolve(
             listOf(byName, byKey),
-            notif(shortcutId = "chat-sujay", sender = "Sujay"),
+            notif(shortcutId = "chat-robin", sender = "Robin"),
         )
         assertEquals(byKey.id, picked?.id)
     }
@@ -327,7 +328,7 @@ class ConversationMatchTest {
         val whatsapp = appRule()
         val picked = ConversationMatch.resolve(
             listOf(catchAll(), whatsapp),
-            notif(sender = "Sujay"),
+            notif(sender = "Robin"),
         )
         assertEquals(whatsapp.id, picked?.id)
     }
@@ -344,11 +345,11 @@ class ConversationMatchTest {
 
     @Test
     fun `a conversation rule that misses falls back to the app rule`() {
-        // Amit messaging must still light the app's own colour; only the per-chat colour is his to miss
+        // Casey messaging must still light the app's own colour; only the per-chat colour is his to miss
         val whatsapp = appRule()
         val picked = ConversationMatch.resolve(
-            listOf(convoRule(name = "Sujay"), whatsapp),
-            notif(sender = "Amit"),
+            listOf(convoRule(name = "Robin"), whatsapp),
+            notif(sender = "Casey"),
         )
         assertEquals(whatsapp.id, picked?.id)
     }
@@ -357,8 +358,8 @@ class ConversationMatchTest {
     fun `a disabled conversation rule falls through to the app rule`() {
         val whatsapp = appRule()
         val picked = ConversationMatch.resolve(
-            listOf(convoRule(name = "Sujay", enabled = false), whatsapp),
-            notif(sender = "Sujay"),
+            listOf(convoRule(name = "Robin", enabled = false), whatsapp),
+            notif(sender = "Robin"),
         )
         assertEquals(whatsapp.id, picked?.id)
     }
@@ -368,11 +369,11 @@ class ConversationMatchTest {
         assertNull(
             ConversationMatch.resolve(
                 listOf(
-                    convoRule(name = "Sujay", enabled = false),
+                    convoRule(name = "Robin", enabled = false),
                     appRule(enabled = false),
                     catchAll(enabled = false),
                 ),
-                notif(sender = "Sujay"),
+                notif(sender = "Robin"),
             ),
         )
     }
@@ -384,11 +385,11 @@ class ConversationMatchTest {
         assertNull(
             ConversationMatch.resolve(
                 listOf(
-                    convoRule(name = "Sujay", trigger = Trigger.FOREGROUND),
+                    convoRule(name = "Robin", trigger = Trigger.FOREGROUND),
                     appRule(trigger = Trigger.FOREGROUND),
                     catchAll(trigger = Trigger.FOREGROUND),
                 ),
-                notif(sender = "Sujay"),
+                notif(sender = "Robin"),
             ),
         )
     }
@@ -398,22 +399,22 @@ class ConversationMatchTest {
         // the summary is posted alongside the real notifications, so honouring it double-fires
         assertNull(
             ConversationMatch.resolve(
-                listOf(convoRule(name = "Sujay"), appRule(), catchAll()),
-                notif(sender = "Sujay", isGroupSummary = true),
+                listOf(convoRule(name = "Robin"), appRule(), catchAll()),
+                notif(sender = "Robin", isGroupSummary = true),
             ),
         )
     }
 
     @Test
     fun `a conversation rule for one app never fires for another`() {
-        val sujayOnWhatsApp = convoRule(name = "Sujay", pkg = WHATSAPP)
-        val fromTelegram = notif(pkg = TELEGRAM, sender = "Sujay")
-        assertNull(ConversationMatch.resolve(listOf(sujayOnWhatsApp), fromTelegram))
+        val robinOnWhatsApp = convoRule(name = "Robin", pkg = WHATSAPP)
+        val fromTelegram = notif(pkg = TELEGRAM, sender = "Robin")
+        assertNull(ConversationMatch.resolve(listOf(robinOnWhatsApp), fromTelegram))
         // and it does not stop Telegram's own rule from answering
         assertEquals(
             appRule(TELEGRAM).id,
             ConversationMatch.resolve(
-                listOf(sujayOnWhatsApp, appRule(TELEGRAM)),
+                listOf(robinOnWhatsApp, appRule(TELEGRAM)),
                 fromTelegram,
             )?.id,
         )
@@ -421,20 +422,20 @@ class ConversationMatchTest {
 
     @Test
     fun `a catch all conversation rule fires in whichever app the person used`() {
-        val anywhere = AppRule(pkg = AppRule.ANY_APP, label = "Sujay", conversationName = "Sujay")
+        val anywhere = AppRule(pkg = AppRule.ANY_APP, label = "Robin", conversationName = "Robin")
         assertEquals(
             anywhere.id,
-            ConversationMatch.resolve(listOf(anywhere), notif(sender = "Sujay"))?.id,
+            ConversationMatch.resolve(listOf(anywhere), notif(sender = "Robin"))?.id,
         )
     }
 
     @Test
     fun `a rule naming the app beats the same person on the catch all`() {
-        val anywhere = AppRule(pkg = AppRule.ANY_APP, label = "Sujay", conversationName = "Sujay")
-        val onWhatsApp = convoRule(name = "Sujay")
+        val anywhere = AppRule(pkg = AppRule.ANY_APP, label = "Robin", conversationName = "Robin")
+        val onWhatsApp = convoRule(name = "Robin")
         assertEquals(
             onWhatsApp.id,
-            ConversationMatch.resolve(listOf(anywhere, onWhatsApp), notif(sender = "Sujay"))?.id,
+            ConversationMatch.resolve(listOf(anywhere, onWhatsApp), notif(sender = "Robin"))?.id,
         )
     }
 
@@ -444,7 +445,7 @@ class ConversationMatchTest {
         val catchAll = catchAll()
         assertEquals(
             MatchStrength.APP,
-            ConversationMatch.resolveWith(listOf(catchAll, app), notif(sender = "Sujay"))?.second,
+            ConversationMatch.resolveWith(listOf(catchAll, app), notif(sender = "Robin"))?.second,
         )
         assertEquals(
             MatchStrength.CATCH_ALL,
@@ -457,7 +458,7 @@ class ConversationMatchTest {
         // A chat named only with an emoji normalises to nothing, so the rule could never fire and
         // must not be created in the first place.
         assertFalse(ConversationMatch.isMatchable(convoRule(name = SMILEY)))
-        assertTrue(ConversationMatch.isMatchable(convoRule(name = "Sujay")))
+        assertTrue(ConversationMatch.isMatchable(convoRule(name = "Robin")))
         assertTrue(ConversationMatch.isMatchable(appRule()))
     }
 
@@ -492,6 +493,15 @@ class ConversationMatchTest {
     }
 
     @Test
+    fun `a plain notification updated after the clock was set back is still newer`() {
+        // Android sets the post time on every post, so only the same post repeats it; an earlier one
+        // means the wall clock moved back, and the update must still flash
+        assertTrue(ConversationMatch.isNewer(notif(postTimeMs = 4_000), 5_000))
+        // a chat message stamped earlier than the last one is still taken for a resend
+        assertFalse(ConversationMatch.isNewer(notif(messageStampMs = 4_000, postTimeMs = 9_000), 5_000))
+    }
+
+    @Test
     fun `the stamp remembered for a notification rejects its own repost`() {
         // the round trip the listener actually performs, and the one that stops a single chat
         // re-firing its colour on every unrelated update inside the same bundle
@@ -509,13 +519,52 @@ class ConversationMatchTest {
         assertEquals(9_999L, ConversationMatch.stampOf(notif(postTimeMs = 9_999)))
     }
 
+    @Test
+    fun `an update marked only-alert-once never fires again for a key already acted on`() {
+        // FAIL-8: same tag and id, "1-0" then "2-0", ONLY_ALERT_ONCE. Android stays silent on the
+        // second post, and so must the lights, however its stamp moved.
+        val first = notif(isMessagingStyle = false, title = "Score", text = "1-0", postTimeMs = 1_000)
+            .copy(isOnlyAlertOnce = true)
+        assertTrue(ConversationMatch.isNewPost(first, null))
+        val seen = ConversationMatch.seenPostOf(first)
+        val update = first.copy(text = "2-0", postTimeMs = 2_000)
+        assertFalse(ConversationMatch.isNewPost(update, seen))
+        assertFalse(ConversationMatch.isNewPost(update.copy(messageStampMs = 5_000), seen))
+    }
+
+    @Test
+    fun `a plain update without the flag still fires, as Android alerts for it`() {
+        val first = notif(isMessagingStyle = false, title = "Score", text = "1-0", postTimeMs = 1_000)
+        val seen = ConversationMatch.seenPostOf(first)
+        assertTrue(ConversationMatch.isNewPost(first.copy(text = "2-0", postTimeMs = 2_000), seen))
+        assertTrue("even with the same text", ConversationMatch.isNewPost(first.copy(postTimeMs = 2_000), seen))
+        assertFalse("but not the identical post", ConversationMatch.isNewPost(first, seen))
+    }
+
+    @Test
+    fun `the same chat message re-posted never fires again, whatever its post time`() {
+        // With a message stamp the stamp decides; without one the post time moves on every
+        // re-post, so the message itself must have changed.
+        val stamped = notif(sender = "Morgan", text = "hi", messageStampMs = 1_234, postTimeMs = 9_000)
+        val stampedSeen = ConversationMatch.seenPostOf(stamped)
+        assertFalse(ConversationMatch.isNewPost(stamped.copy(postTimeMs = 9_500), stampedSeen))
+        assertTrue(ConversationMatch.isNewPost(stamped.copy(text = "you there?", messageStampMs = 1_300), stampedSeen))
+
+        val stampless = notif(sender = "Morgan", text = "hi", postTimeMs = 9_000)
+        val stamplessSeen = ConversationMatch.seenPostOf(stampless)
+        assertFalse(ConversationMatch.isNewPost(stampless.copy(postTimeMs = 9_500), stamplessSeen))
+        assertTrue(ConversationMatch.isNewPost(stampless.copy(text = "you there?", postTimeMs = 9_600), stamplessSeen))
+        assertTrue("a new message after the clock was set back still fires",
+            ConversationMatch.isNewPost(stampless.copy(text = "you there?", postTimeMs = 8_000), stamplessSeen))
+    }
+
     // ---------------------------------------------------------------- what the picker is offered
 
     @Test
     fun `a group is remembered by its title, not by whoever spoke`() {
         val message = notif(
             shortcutId = "chat-rocket",
-            sender = "Sujay",
+            sender = "Robin",
             conversationTitle = "Team Rocket",
             title = "Team Rocket",
             postTimeMs = 77,
@@ -525,6 +574,29 @@ class ConversationMatchTest {
         assertEquals("Team Rocket", ref?.name)
         assertEquals("chat-rocket", ref?.key)
         assertTrue(ref?.isGroup == true)
+    }
+
+    @Test
+    fun `the picker offers chats and plain titles, but not summaries or plainly non-chat posts`() {
+        // UX-2: every plain title from an app was offered as a chat, burying the real ones.
+        val chat = notif(sender = "Morgan", title = "Morgan", text = "hi")
+        assertTrue(chat.isOfferedAsChat)
+        // Slack and Discord put the chat in the title and nowhere else: still offered.
+        val plain = notif(isMessagingStyle = false, title = "#general", text = "hi")
+        assertTrue(plain.isOfferedAsChat)
+        assertTrue("email names a person", plain.copy(category = Notification.CATEGORY_EMAIL).isOfferedAsChat)
+
+        assertFalse(plain.copy(isGroupSummary = true).isOfferedAsChat)
+        assertFalse(plain.copy(isOngoing = true).isOfferedAsChat)
+        assertFalse("a score or a download", plain.copy(title = "Score", isOnlyAlertOnce = true).isOfferedAsChat)
+        for (category in listOf(Notification.CATEGORY_PROGRESS, Notification.CATEGORY_NAVIGATION,
+                Notification.CATEGORY_ALARM, Notification.CATEGORY_PROMO)) {
+            assertFalse(category, plain.copy(category = category).isOfferedAsChat)
+        }
+        // A real chat is never hidden by a flag or category an app happens to set.
+        assertTrue(chat.copy(isOnlyAlertOnce = true).isOfferedAsChat)
+        assertTrue(chat.copy(category = Notification.CATEGORY_PROGRESS).isOfferedAsChat)
+        assertFalse("but a chat's summary still isn't", chat.copy(isGroupSummary = true).isOfferedAsChat)
     }
 
     @Test
@@ -538,9 +610,9 @@ class ConversationMatchTest {
     @Test
     fun `the readable description never carries the message text`() {
         // the inspector shows and exports this, so a leak here puts private messages in bug reports
-        val described = notif(sender = "Sujay", text = "meet me at the usual place").describe()
+        val described = notif(sender = "Robin", text = "meet me at the usual place").describe()
         assertFalse(described.contains("usual place"))
-        assertTrue(described.contains("Sujay"))
+        assertTrue(described.contains("Robin"))
     }
 
     // ---------------------------------------------------------------- a rule healed under an editor
@@ -550,34 +622,34 @@ class ConversationMatchTest {
         // The editor holds the snapshot it opened with. If a notification heals the rule meanwhile, the
         // id it saves against no longer exists, and without recognising the move the edit is appended
         // as a second row that the healed one out-matches for good.
-        val was = convoRule(name = "Sujay")
-        val healed = convoRule(name = "Sujay", key = "chat-9")
+        val was = convoRule(name = "Robin")
+        val healed = convoRule(name = "Robin", key = "chat-9")
         assertTrue(ConversationMatch.isHealOf(healed, was))
     }
 
     @Test
     fun `a heal is not confused with the user editing the rule themselves`() {
-        val was = convoRule(name = "Sujay")
+        val was = convoRule(name = "Robin")
         // a different chat entirely
-        assertFalse(ConversationMatch.isHealOf(convoRule(name = "Priya", key = "chat-9"), was))
+        assertFalse(ConversationMatch.isHealOf(convoRule(name = "Morgan", key = "chat-9"), was))
         // the same chat in a different app
         assertFalse(
-            ConversationMatch.isHealOf(convoRule(name = "Sujay", key = "chat-9", pkg = TELEGRAM), was)
+            ConversationMatch.isHealOf(convoRule(name = "Robin", key = "chat-9", pkg = TELEGRAM), was)
         )
         // the trigger moved, which is the user's own edit
         assertFalse(
             ConversationMatch.isHealOf(
-                convoRule(name = "Sujay", key = "chat-9", trigger = Trigger.FOREGROUND),
+                convoRule(name = "Robin", key = "chat-9", trigger = Trigger.FOREGROUND),
                 was,
             )
         )
         // nothing was learned, so nothing moved
-        assertFalse(ConversationMatch.isHealOf(convoRule(name = "Sujay"), was))
+        assertFalse(ConversationMatch.isHealOf(convoRule(name = "Robin"), was))
         // a rule that already had a key cannot be healed again
         assertFalse(
             ConversationMatch.isHealOf(
-                convoRule(name = "Sujay", key = "chat-9"),
-                convoRule(name = "Sujay", key = "chat-1"),
+                convoRule(name = "Robin", key = "chat-9"),
+                convoRule(name = "Robin", key = "chat-1"),
             )
         )
     }

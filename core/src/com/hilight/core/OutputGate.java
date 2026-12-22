@@ -77,6 +77,14 @@ final class OutputGate {
     }
 
     /**
+     * Ends the auto-off window now, because the app ended it (review 4 #3). Only a new start can
+     * open another. The blank latch is left as it is, so a lit array still gets its blank frame.
+     */
+    void cancelAmbient() {
+        ambientDeadline = 0;
+    }
+
+    /**
      * Records output owned outside the alert/ambient layers, currently a privacy activity rule.
      *
      * Privacy output may begin after this gate has already latched the array as blank. Clearing the
@@ -117,6 +125,16 @@ final class OutputGate {
             return Layer.BLANK;
         }
         return Layer.AMBIENT;
+    }
+
+    /**
+     * How long until {@link #next} can return a different layer with no new input: the alert's
+     * end, else the ambient window's end. {@link Long#MAX_VALUE} when only a new state can.
+     */
+    long msUntilNextChange(long elapsedRealtime) {
+        if (alertHeld && elapsedRealtime < alertEnd) return alertEnd - elapsedRealtime;
+        if (elapsedRealtime < ambientDeadline) return ambientDeadline - elapsedRealtime;
+        return Long.MAX_VALUE;
     }
 
     private static long deadlineAfter(long elapsedRealtime, long durationMs) {

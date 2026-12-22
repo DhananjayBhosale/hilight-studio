@@ -12,7 +12,7 @@
 -->
 <resources>
 
-    <!-- Compact project attribution at the top of Settings. The whole card opens the profile. -->
+    <!-- Compact project attribution at the bottom of Setup. The whole card opens the profile. -->
     <string name="setup_attribution">Made with passion and care by Dhananjay Tech</string>
     <string name="setup_attribution_external">Opens Dhananjay Tech on X</string>
 
@@ -21,14 +21,14 @@
     <string name="setup_category_connection">Connection and permissions</string>
     <string name="setup_category_lighting">When lights show</string>
     <string name="setup_category_troubleshooting">Testing and diagnostics</string>
-    <string name="setup_category_app">App</string>
+    <string name="setup_category_app">App settings</string>
     <string name="setup_category_connected">Ready</string>
     <string name="setup_category_needs_attention">Needs attention</string>
     <string name="setup_category_expanded">Expanded</string>
     <string name="setup_category_collapsed">Collapsed</string>
     <string name="setup_auto_off_title">Auto-off</string>
-    <string name="setup_auto_off_body">App rules still work after the always-on look switches off.</string>
-    <string name="setup_auto_off_protection">Brightness eases down after 10 s of light, and the array rests if lit for over half of 10 minutes.</string>
+    <string name="setup_auto_off_body">App rules still work after the main style turns off.</string>
+    <string name="setup_auto_off_protection">Brightness eases down after 10 s of light, and the lights rest if lit for over half of 10 minutes.</string>
     <string name="setup_stay_on_for">Stay on for</string>
 
     <!-- The two-step warning shown before the array may stay lit for minutes at a time. The first
@@ -42,26 +42,24 @@
     <!-- Conditions that enable a glow are distinct from conditions that pause output. -->
     <string name="setup_glow_conditions_title">When HiLight can glow</string>
     <string name="setup_pause_conditions_title">When HiLight should pause</string>
-    <string name="setup_screen_off_only">Only while the screen is off</string>
+    <string name="setup_screen_off_only">Main style only while the screen is off</string>
     <string name="setup_face_down_only">Only while the phone is face down</string>
-    <!-- Both take a 24-hour clock time, which is formatted in code because it carries no words. -->
+    <!-- Both take a time of day, formatted in code to the phone's 12- or 24-hour setting. -->
     <string name="setup_quiet_from">From %1$s</string>
     <string name="setup_quiet_until">Until %1$s</string>
     <string name="setup_quiet_dim">Dim instead of dark</string>
     <string name="setup_dim_to">Dim to</string>
-    <string name="setup_respect_dnd">Respect Do Not Disturb</string>
+    <string name="setup_respect_dnd">Pause notification lights in Do Not Disturb</string>
     <string name="setup_pause_saver">Pause in Battery Saver</string>
     <string name="setup_pause_low_battery">Pause on low battery</string>
     <string name="setup_pause_below">Pause below</string>
-    <string name="setup_battery_note">Ignored while charging; Battery Saver always pauses HiLight.</string>
+    <string name="setup_battery_note">Ignored while charging.</string>
 
     <!-- Slider badge for the two percentage sliders above. -->
     <string name="setup_percent">%1$d%%</string>
 
-    <!-- Privileged access. The three transport names themselves are in strings_common.xml. -->
-    <string name="setup_privileged_title">Privileged access</string>
-    <string name="setup_privileged_body">Choose how the renderer starts.</string>
-    <string name="setup_transport_auto_note">Prefers Shizuku, falls back to ADB.</string>
+    <!-- Connection method. The three transport names themselves are in strings_common.xml. -->
+    <string name="setup_privileged_title">Connection method</string>
 
     <!-- The Shizuku card. Its title reuses transport_shizuku: the card is named after the transport.
          The pill words describe the connection, not the app, so they are lower case. -->
@@ -80,14 +78,13 @@
     <string name="shizuku_restart_app">Restart app</string>
     <string name="shizuku_needs_permission_body">Shizuku is running, so approve this app.</string>
     <string name="shizuku_request_access">Request access</string>
-    <string name="shizuku_connected_body">Renderer running in Shizuku\'s shell-UID process.</string>
     <string name="shizuku_disconnect">Disconnect</string>
     <!-- Fallback for when the backend has no error of its own to report. -->
     <!-- Failures HiLight diagnoses itself. Anything the framework hands us keeps its own wording,
          which is not translated. -->
     <string name="shizuku_error_dead_binder">service returned a dead binder</string>
     <string name="shizuku_error_too_old">Shizuku is too old; v12 or newer is required</string>
-    <string name="shizuku_error_renderer_incompatible">The renderer didn\'t match this app, so restart Shizuku.</string>
+    <string name="shizuku_error_renderer_incompatible">The connection didn\'t match this app, so restart Shizuku.</string>
     <string name="shizuku_error_not_attached">Shizuku didn\'t accept HiLight, so restart the app.</string>
     <string name="shizuku_unreachable">Could not reach Shizuku.</string>
     <string name="shizuku_retry">Retry</string>
@@ -120,7 +117,10 @@
     <!-- The remembered chat names, which exist so per-contact rules need no typing. Said two ways
          because an empty list has nothing to count. -->
     <string name="setup_chats_none">No chats remembered yet.</string>
-    <string name="setup_chats_remembered">%1$d chats remembered on this device.</string>
+    <plurals name="setup_chats_remembered">
+        <item quantity="one">%1$d chat remembered on this device.</item>
+        <item quantity="other">%1$d chats remembered on this device.</item>
+    </plurals>
     <string name="setup_forget_chats_button">Forget remembered chats</string>
     <string name="setup_forget_chats_title">Forget remembered chats?</string>
     <string name="setup_forget_chats_body">Clears the picker\'s list, and your rules keep working.</string>
@@ -135,12 +135,15 @@
 
     <!-- Appearance -->
     <string name="setup_appearance_title">Appearance</string>
-    <string name="setup_wallpaper_colours">Wallpaper colours</string>
+    <string name="setup_wallpaper_colours">Match app colours to wallpaper</string>
+
+    <!-- Quick Settings tile. Android shows its own yes/no box. -->
+    <string name="setup_add_tile">Add Quick Settings tile</string>
+    <string name="setup_tile_already_added">Tile already added</string>
 
     <!-- Manual GitHub update check -->
     <string name="setup_updates_title">Updates</string>
     <string name="setup_updates_installed">Installed %1$s</string>
-    <string name="setup_updates_body">Check GitHub for a newer experimental release.</string>
     <string name="setup_updates_check">Check for updates</string>
     <string name="setup_updates_checking">Checking GitHub…</string>
     <string name="setup_updates_available">Version %1$s is available.</string>
@@ -152,8 +155,8 @@
 
     <!-- The self test posts a real notification from this app, so the channel name is seen in the
          system's own notification settings as well. -->
-    <string name="setup_test_title">End-to-end test</string>
-    <string name="setup_test_body">Add a rule for HiLight Studio first.</string>
+    <string name="setup_test_title">Test a notification</string>
+    <string name="setup_test_needs_rule">Add a rule for HiLight Studio or Any app first.</string>
     <string name="setup_test_button">Post test notification</string>
     <string name="setup_test_delay_button">Post in 5 seconds</string>
     <string name="setup_test_countdown">Posting in %1$ds…</string>
@@ -164,27 +167,29 @@
 
     <!-- Privacy-safe renderer evidence for stuck-LED reports. -->
     <string name="setup_led_diagnostics_title">LED diagnostics</string>
-    <string name="setup_led_diagnostics_body">Copies renderer data for a bug report, without notifications, accounts or device IDs.</string>
+    <string name="setup_led_diagnostics_body">Copies connection data for a bug report, without notifications, accounts or device IDs.</string>
     <string name="setup_led_diagnostics_copy">Copy LED diagnostics</string>
     <string name="setup_led_diagnostics_copied">LED diagnostics copied</string>
-    <string name="setup_led_cleanup_retry">Retry LED cleanup</string>
-    <string name="setup_led_cleanup_retry_pending">Cleanup retry in progress…</string>
-    <string name="setup_led_cleanup_retry_body">Sends three black-only passes while HiLight is off.</string>
-    <string name="setup_led_cleanup_renderer_unavailable">Reconnect Shizuku, restart the ADB helper, or start the root renderer to enable cleanup.</string>
+    <string name="setup_led_cleanup_retry">Turn off stuck lights</string>
+    <string name="setup_led_cleanup_retry_pending">Turning off…</string>
+    <string name="setup_led_cleanup_retry_body">Use this if a light stays on after you turn HiLight off.</string>
+    <string name="setup_led_cleanup_renderer_unavailable">To turn off stuck lights, reconnect Shizuku, restart the ADB helper, or start root.</string>
 
     <!-- Session priority. The badge shows the bare number, which is formatted in code. -->
     <string name="setup_priority_title">Session priority</string>
     <string name="setup_priority_body">Raise if the system\'s own effects interrupt yours; lower to let them win.</string>
     <string name="setup_priority_label">Priority</string>
 
-    <string name="setup_root_title">Privileged access</string>
     <string name="setup_root_available">Root available</string>
     <string name="setup_root_active">Root active</string>
     <string name="setup_root_available_body">Turn HiLight on and approve the root request.</string>
     <string name="setup_root_requesting_body">Waiting for your root manager’s approval.</string>
-    <string name="setup_root_starting_body">Starting the HiLight renderer with root access.</string>
-    <string name="setup_root_active_body">Using root directly.</string>
+    <string name="setup_root_starting_body">Connecting HiLight with root access.</string>
     <string name="setup_root_error_body">Root couldn\'t start, so retry or use another method.</string>
     <string name="setup_root_retry">Retry root</string>
+
+    <!-- Shown on the ADB card when the LEDs are blocked on every connection; one short reason -->
+    <string name="recovery_blocked_shizuku">The lights are blocked until an earlier Shizuku connection is confirmed closed.</string>
+    <string name="recovery_blocked_fatal">The lights are blocked: the connection couldn\'t release them.</string>
 
 </resources>

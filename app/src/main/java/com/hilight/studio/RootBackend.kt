@@ -42,20 +42,43 @@ internal fun rootStateAfterExactStopFailure(
     current: RootBackend.State,
 ): RootBackend.State = if (sourceOwner == "root") RootBackend.State.ERROR else current
 
-/** Throttled re-check of su presence; never replaces a start failure the user must see. */
+/**
+ * Throttled re-check of su presence; never replaces a start failure the user must see. Each check
+ * that finds nothing new doubles the wait, up to [ROOT_PRESENCE_RECHECK_MAX_MS] (finding 7): a
+ * phone without root no longer forks a shell every five seconds while the app is open.
+ */
 internal fun shouldRecheckRootPresence(
     state: RootBackend.State,
     presenceErrored: Boolean,
     sinceLastCheckMs: Long,
+    unchangedChecks: Int = 0,
 ): Boolean =
     (state == RootBackend.State.UNAVAILABLE || (state == RootBackend.State.ERROR && presenceErrored)) &&
-        sinceLastCheckMs >= ROOT_PRESENCE_RECHECK_MS
+        sinceLastCheckMs >= rootPresenceRecheckIntervalMs(unchangedChecks)
+
+internal fun rootPresenceRecheckIntervalMs(unchangedChecks: Int): Long =
+    (ROOT_PRESENCE_RECHECK_MS shl unchangedChecks.coerceIn(0, 4))
+        .coerceAtMost(ROOT_PRESENCE_RECHECK_MAX_MS)
+
+/**
+ * A background presence check that finds the same answer tells nobody: Store used to re-push the
+ * whole state on every one (finding 7). An explicit Retry or startup check always reports.
+ */
+internal fun rootPresenceCheckNotifies(
+    previous: RootBackend.State,
+    next: RootBackend.State,
+    explicit: Boolean,
+): Boolean = explicit || previous != next
 
 internal const val ROOT_PRESENCE_RECHECK_MS = 5_000L
+internal const val ROOT_PRESENCE_RECHECK_MAX_MS = 60_000L
 
 /** A failed exact-stop command, keeping its [RootCommand] exit code for diagnostics. */
-internal class RootStopFailed(val code: Int, context: String) :
-    IllegalStateException("$context: ${RootCommand.stopFailure(code)}")
+internal class RootStopFailed(result: RootProcess.Result, context: String) :
+    IllegalStateException("$context: ${RootCommand.stopFailure(result.code)}") {
+    val code = result.code
+    val cleanupStep = RootCommand.cleanupStep(result.output)
+}
 
 internal fun rootStopFailureCode(code: Int): RootFailureCode = when (code) {
     RootCommand.STOP_RENDERER_STUCK -> RootFailureCode.RENDERER_STUCK
@@ -82,13 +105,17 @@ class RootBackend(private val ctx: Context) : Backend {
     @Volatile private var starting = false
     @Volatile private var checkingPresence = false
     @Volatile private var lastPresenceCheckMs = Long.MIN_VALUE / 2
+    /** Background checks in a row that found nothing new; slows the next one. */
+    @Volatile private var unchangedPresenceChecks = 0
     // ERROR from the su presence check itself (not from a failed start) is safe to re-check.
     @Volatile private var presenceErrored = false
     @Volatile private var lastError: String? = null
     // Retain the last attempt across presence checks; reset only on a new attempt or success.
     @Volatile private var attempt = RootAttemptDiagnostics()
+    @Volatile private var managers: List<RootManager>? = null
 
-    fun diagnostics(): RootConnectionDiagnostics = RootConnectionDiagnostics(_state.value, starting, attempt)
+    fun diagnostics(): RootConnectionDiagnostics =
+        RootConnectionDiagnostics(_state.value, starting, attempt, managers)
 
     var onStateChanged: (() -> Unit)? = null
 
@@ -100,13 +127,16 @@ class RootBackend(private val ctx: Context) : Backend {
         Bridge.writeState(ctx, safeRootPush(json, status()).json)
     }
 
-    override fun status(): HelperStatus {
-        val status = Bridge.readStatus(ctx)
-        // Preserve an expired heartbeat's exact PID/instance so stop() after an app restart can
-        // still prove process exit. Staleness removes readiness, never ownership identity.
-        return if (status.pid > 0 && status.owner == "root" && status.uid == 0) status
+    override fun status(): HelperStatus = own(Bridge.readStatus(ctx))
+
+    override fun cachedStatus(): HelperStatus =
+        own(Bridge.readStatus(ctx, Bridge.STATUS_REUSE_MS))
+
+    // Preserve an expired heartbeat's exact PID/instance so stop() after an app restart can
+    // still prove process exit. Staleness removes readiness, never ownership identity.
+    private fun own(status: HelperStatus): HelperStatus =
+        if (status.pid > 0 && status.owner == "root" && status.uid == 0) status
         else HelperStatus(alive = false, owner = "root")
-    }
 
     fun errorText(): String? = lastError
 
@@ -116,13 +146,21 @@ class RootBackend(private val ctx: Context) : Backend {
      * once-per-process check left root unavailable until a hard app restart.
      */
     fun recheckPresenceIfUnavailable(nowMs: Long = SystemClock.elapsedRealtime()) {
-        if (shouldRecheckRootPresence(_state.value, presenceErrored, nowMs - lastPresenceCheckMs)) {
-            refreshPresence()
+        if (shouldRecheckRootPresence(
+                _state.value,
+                presenceErrored,
+                nowMs - lastPresenceCheckMs,
+                unchangedPresenceChecks,
+            )
+        ) {
+            refreshPresence(explicit = false)
         }
     }
 
-    fun refreshPresence() {
+    /** [explicit] is the user's Retry or the first check; background re-checks pass false. */
+    fun refreshPresence(explicit: Boolean = true) {
         if (starting || checkingPresence) return
+        if (explicit) unchangedPresenceChecks = 0
         checkingPresence = true
         lastPresenceCheckMs = SystemClock.elapsedRealtime()
         Thread({
@@ -141,10 +179,10 @@ class RootBackend(private val ctx: Context) : Backend {
                     }
                 }
                 val available = runPlain("command -v su").code == 0
-                update(if (available) State.AVAILABLE else State.UNAVAILABLE)
+                reportPresence(if (available) State.AVAILABLE else State.UNAVAILABLE, explicit)
             } catch (t: Throwable) {
                 lastError = t.message ?: t.javaClass.simpleName
-                update(State.ERROR, fromPresenceCheck = true)
+                reportPresence(State.ERROR, explicit)
             } finally {
                 checkingPresence = false
             }
@@ -161,7 +199,7 @@ class RootBackend(private val ctx: Context) : Backend {
             var phase = "root permission check"
             try {
                 update(State.REQUESTING)
-                val identity = runSu("id", 60)
+                val identity = runSu(RootCommand.PERMISSION_CHECK, 60)
                 if (identity.code != 0 || !identity.output.contains("uid=0")) {
                     attempt = RootAttemptDiagnostics(RootStartupPhase.PERMISSION, RootFailureCode.PERMISSION_DENIED)
                     lastError = "Root permission was not granted"
@@ -169,6 +207,7 @@ class RootBackend(private val ctx: Context) : Backend {
                     return@Thread
                 }
 
+                managers = RootCommand.rootManagers(identity.output)
                 phase = "previous renderer cleanup"
                 attempt = RootAttemptDiagnostics(RootStartupPhase.CLEANUP)
                 update(State.STARTING)
@@ -177,7 +216,7 @@ class RootBackend(private val ctx: Context) : Backend {
                 phase = "renderer launch"
                 attempt = RootAttemptDiagnostics(RootStartupPhase.LAUNCH)
                 val launch = runSu(
-                    RootCommand.start(Bridge.DEVICE_DIR, instanceId, ctx.applicationInfo.sourceDir), 10,
+                    RootCommand.start(Bridge.deviceDir(ctx), instanceId, ctx.applicationInfo.sourceDir), 10,
                 )
                 check(launch.code == 0) { "launch failed (exit ${launch.code})" }
                 val pid = launch.output.lineSequence()
@@ -207,7 +246,11 @@ class RootBackend(private val ctx: Context) : Backend {
                 }
                 throw IllegalStateException("root helper did not become ready")
             } catch (t: Throwable) {
-                attempt = attempt.copy(failure = when {
+                attempt = attempt.copy(cleanupStep = when (t) {
+                    is RootProcess.CommandTimeout -> t.cleanupStep
+                    is RootStopFailed -> t.cleanupStep
+                    else -> attempt.cleanupStep
+                }, failure = when {
                     t is RootProcess.CommandTimeout -> RootFailureCode.TIMEOUT
                     t is RootStopFailed -> rootStopFailureCode(t.code)
                     attempt.phase == RootStartupPhase.READINESS -> RootFailureCode.READINESS_FAILED
@@ -223,26 +266,6 @@ class RootBackend(private val ctx: Context) : Backend {
                 main.post { onComplete(result) }
             }
         }, "hilight-root-start").apply { isDaemon = true }.start()
-    }
-
-    fun stop() {
-        val pid = ownedPid.takeIf { it > 0 } ?: status().pid.takeIf { it > 0 } ?: return
-        Thread({
-            val instanceId = ownedInstanceId.ifEmpty { status().rendererInstanceId }
-            val stopped = runCatching {
-                runSu(RootCommand.stop(pid, "root", instanceId), PROCESS_EXIT_TIMEOUT_SECONDS)
-            }
-                .getOrNull()?.code == 0
-            if (stopped) {
-                ownedPid = -1
-                Bridge.forgetStatusInstance(instanceId)
-                ownedInstanceId = ""
-                update(State.AVAILABLE)
-            } else {
-                lastError = "Could not stop the PID-validated root renderer"
-                update(State.ERROR)
-            }
-        }, "hilight-root-stop").apply { isDaemon = true }.start()
     }
 
     /** Stops a source only after its exact process instance has acknowledged the release revision. */
@@ -325,14 +348,15 @@ class RootBackend(private val ctx: Context) : Backend {
     }
 
     /**
-     * Stops only a bridge renderer that has proved it processed the staged idle document. The TERM
-     * signal runs AdbHelper's shutdown hook, which performs one final Engine.stop cleanup. If a known
+     * Stops only a bridge renderer that has proved it processed the staged idle document. The stop
+     * request makes AdbHelper run one final Engine.stop cleanup before it exits. If a known
      * renderer disappears before acknowledging release, root takeover fails closed.
      */
     private fun releaseAndStopBridgeRenderer(stagedRevision: Long) {
         val deadline = SystemClock.elapsedRealtime() + RELEASE_TIMEOUT_MS
         var observedPid = -1
         var observedOwner = ""
+        var observedInstanceId = ""
         var unresolvedSamples = 0
         while (SystemClock.elapsedRealtime() < deadline) {
             val status = Bridge.readStatus(ctx)
@@ -352,6 +376,8 @@ class RootBackend(private val ctx: Context) : Backend {
                 // resolve that exact PID instead of treating heartbeat expiry as release proof.
                 val pid = status.pid.takeIf { it > 0 } ?: observedPid
                 val owner = status.owner.takeIf { it == "adb" || it == "root" } ?: observedOwner
+                // A status that lost its identity still stops the exact instance seen earlier (N-11).
+                val instanceId = if (status.pid > 0) status.rendererInstanceId else observedInstanceId
                 if (status.fromPreviousBoot && observedPid <= 0) {
                     // Issue #19: after every reboot the status file still named the last boot's
                     // renderer, and stopping it through su timed out under KernelSU. Nothing from
@@ -360,19 +386,17 @@ class RootBackend(private val ctx: Context) : Backend {
                     Bridge.forgetStatusInstance(status.rendererInstanceId)
                     return
                 }
+                // An observed pid always has an owner, so this covers every renderer seen earlier.
                 if (pid > 0 && (owner == "adb" || owner == "root")) {
                     val stopped = runSu(
-                        RootCommand.stop(pid, owner, status.rendererInstanceId),
+                        RootCommand.stop(pid, owner, instanceId),
                         PROCESS_EXIT_TIMEOUT_SECONDS,
                     )
                     if (stopped.code != 0) {
-                        throw RootStopFailed(stopped.code, "expired renderer")
+                        throw RootStopFailed(stopped, "expired renderer")
                     }
-                    Bridge.forgetStatusInstance(status.rendererInstanceId)
+                    Bridge.forgetStatusInstance(instanceId)
                     return
-                }
-                if (observedPid > 0) {
-                    throw IllegalStateException("existing renderer disappeared before release proof")
                 }
                 return
             }
@@ -382,6 +406,7 @@ class RootBackend(private val ctx: Context) : Backend {
             if (status.pid <= 0) throw IllegalStateException("existing renderer returned no pid")
             observedPid = status.pid
             observedOwner = status.owner
+            observedInstanceId = status.rendererInstanceId
             // Old helpers cannot produce the new release fence. Exact PID/owner validation followed
             // by TERM is the upgrade path; the current helper's synchronous startup cleanup handles
             // any panel state that survived the stale process.
@@ -391,7 +416,7 @@ class RootBackend(private val ctx: Context) : Backend {
                     PROCESS_EXIT_TIMEOUT_SECONDS,
                 )
                 if (stopped.code != 0) {
-                    throw RootStopFailed(stopped.code, "stale ${status.owner} renderer")
+                    throw RootStopFailed(stopped, "stale ${status.owner} renderer")
                 }
                 Bridge.forgetStatusInstance(status.rendererInstanceId)
                 return
@@ -402,7 +427,7 @@ class RootBackend(private val ctx: Context) : Backend {
                     PROCESS_EXIT_TIMEOUT_SECONDS,
                 )
                 if (stopped.code != 0) {
-                    throw RootStopFailed(stopped.code, "fatal ${status.owner} renderer")
+                    throw RootStopFailed(stopped, "fatal ${status.owner} renderer")
                 }
                 Bridge.forgetStatusInstance(status.rendererInstanceId)
                 return
@@ -413,7 +438,7 @@ class RootBackend(private val ctx: Context) : Backend {
                     PROCESS_EXIT_TIMEOUT_SECONDS,
                 )
                 if (stopped.code != 0) {
-                    throw RootStopFailed(stopped.code, "released ${status.owner} renderer")
+                    throw RootStopFailed(stopped, "released ${status.owner} renderer")
                 }
                 Bridge.forgetStatusInstance(status.rendererInstanceId)
                 return
@@ -421,6 +446,17 @@ class RootBackend(private val ctx: Context) : Backend {
             Thread.sleep(100)
         }
         throw IllegalStateException("existing renderer did not release before root takeover")
+    }
+
+    private fun reportPresence(next: State, explicit: Boolean) {
+        val previous = _state.value
+        if (rootPresenceCheckNotifies(previous, next, explicit)) {
+            unchangedPresenceChecks = 0
+            update(next, fromPresenceCheck = true)
+        } else {
+            unchangedPresenceChecks++
+            presenceErrored = next == State.ERROR
+        }
     }
 
     private fun update(state: State, fromPresenceCheck: Boolean = false) {
