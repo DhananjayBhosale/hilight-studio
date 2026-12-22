@@ -169,7 +169,7 @@ class DeviceSignals(
     private val onFilterChanged: () -> Unit = {},
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("hilight", Context.MODE_PRIVATE)
+    private val prefs = TypeSafePreferences(app.getSharedPreferences("hilight", Context.MODE_PRIVATE))
     private val handler = Handler(Looper.getMainLooper())
     private val mutableSettings = MutableStateFlow(DeviceSignalSettings(
         chargingEnabled = prefs.getBoolean("signals.chargingEnabled", false),

@@ -137,7 +137,7 @@ data class Ambient(
             randomIntervalMs = o.optInt("randomIntervalMs", 1500),
             randomPerLed = o.optBoolean("randomPerLed", true),
             randomSmooth = o.optBoolean("randomSmooth", true),
-            randomSaturation = o.optDouble("randomSaturation", 1.0).toFloat(),
+            randomSaturation = o.optDouble("randomSaturation", 1.0).toFloat().coerceIn(0f, 1f),
             rotateMs = o.optInt("rotateMs", 0),
         )
     }
@@ -284,7 +284,7 @@ data class AppRule(
             color = o.optLong("color", 0xFF00E676L).toInt(),
             durationMs = o.optInt("durationMs", 10_000),
             speedMs = o.optInt("speedMs", 800),
-            brightness = o.optDouble("brightness", 1.0).toFloat(),
+            brightness = o.optDouble("brightness", 1.0).toFloat().coerceIn(0f, 1f),
             onlyWhenScreenOff = o.optBoolean("onlyWhenScreenOff", false),
             onlyWhenFaceDown = o.optBoolean("onlyWhenFaceDown", false),
             keyword = o.optString("keyword", ""),

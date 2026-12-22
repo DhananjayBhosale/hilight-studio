@@ -493,7 +493,7 @@ internal fun screenLifecycleAction(
  */
 class Store private constructor(private val app: Context) {
 
-    private val prefs = app.getSharedPreferences("hilight", Context.MODE_PRIVATE)
+    private val prefs = TypeSafePreferences(app.getSharedPreferences("hilight", Context.MODE_PRIVATE))
     private val main = Handler(Looper.getMainLooper())
 
     val deviceSignals = DeviceSignals(app, ::showDeviceSignal, ::cancelOwnedAlert, ::stopAlertHeldByDnd)
@@ -516,17 +516,19 @@ class Store private constructor(private val app: Context) {
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
     private val _ambientTimeoutMs =
-        MutableStateFlow(prefs.getInt("ambientTimeoutMs", Limits.AMBIENT_DEFAULT_MS))
+        MutableStateFlow(
+            prefs.getInt("ambientTimeoutMs", Limits.AMBIENT_DEFAULT_MS).coerceIn(5_000, Limits.AMBIENT_MAX_MS)
+        )
     val ambientTimeoutMs: StateFlow<Int> = _ambientTimeoutMs.asStateFlow()
 
     private val _quietEnabled = MutableStateFlow(prefs.getBoolean("quietEnabled", false))
     val quietEnabled: StateFlow<Boolean> = _quietEnabled.asStateFlow()
 
     /** minutes since midnight */
-    private val _quietStart = MutableStateFlow(prefs.getInt("quietStart", 23 * 60))
+    private val _quietStart = MutableStateFlow(prefs.getInt("quietStart", 23 * 60).coerceIn(0, 1439))
     val quietStart: StateFlow<Int> = _quietStart.asStateFlow()
 
-    private val _quietEnd = MutableStateFlow(prefs.getInt("quietEnd", 7 * 60))
+    private val _quietEnd = MutableStateFlow(prefs.getInt("quietEnd", 7 * 60).coerceIn(0, 1439))
     val quietEnd: StateFlow<Int> = _quietEnd.asStateFlow()
 
     private val _quietByDay = MutableStateFlow(prefs.getBoolean("quietByDay", false))
@@ -565,7 +567,10 @@ class Store private constructor(private val app: Context) {
     val batteryGuard: StateFlow<Boolean> = _batteryGuard.asStateFlow()
 
     private val _batteryMinPct =
-        MutableStateFlow(prefs.getInt("batteryMinPct", Limits.BATTERY_DEFAULT_PCT))
+        MutableStateFlow(
+            prefs.getInt("batteryMinPct", Limits.BATTERY_DEFAULT_PCT)
+                .coerceIn(Limits.BATTERY_MIN_PCT, Limits.BATTERY_MAX_PCT)
+        )
     val batteryMinPct: StateFlow<Int> = _batteryMinPct.asStateFlow()
 
     /** Pause whenever Android's own Battery Saver is on, whatever the level. */

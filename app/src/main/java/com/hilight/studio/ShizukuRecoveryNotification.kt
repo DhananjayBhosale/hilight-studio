@@ -49,7 +49,7 @@ internal fun shouldWarnAboutShizuku(
 
 /** Event-driven notice; no network request, polling service, alarm, or renderer start. */
 class ShizukuRecoveryNotification(private val context: Context) {
-    private val prefs = context.getSharedPreferences("hilight", Context.MODE_PRIVATE)
+    private val prefs = TypeSafePreferences(context.getSharedPreferences("hilight", Context.MODE_PRIVATE))
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val _enabled = MutableStateFlow(prefs.getBoolean("notifyShizukuLoss", false))
     val enabled = _enabled.asStateFlow()
