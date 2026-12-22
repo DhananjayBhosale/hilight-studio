@@ -99,15 +99,21 @@ class NotificationTrigger : NotificationListenerService() {
      * every re-post arrives here as a fresh callback. Without this the same sentence flashes the array
      * several times over.
      *
-     * Access-ordered and self-trimming, so when it fills the entries it drops are the chats that have
-     * been quiet the longest. Keys for notifications the user dismisses are removed in
-     * [onNotificationRemoved]; the bound is there for the ones that went away while the listener was
-     * not bound to see it.
+     * Keys for notifications the user dismisses are removed in [onNotificationRemoved]; [trimHandled]
+     * is there for the ones that went away without the listener seeing it. Access-ordered, so what it
+     * drops first are the chats that have been quiet the longest.
      */
-    private val handled = object : LinkedHashMap<String, ConversationMatch.SeenPost>(64, 0.75f, true) {
-        override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, ConversationMatch.SeenPost>,
-        ): Boolean = size > MAX_TRACKED
+    private val handled = LinkedHashMap<String, ConversationMatch.SeenPost>(64, 0.75f, true)
+
+    /**
+     * Past [MAX_TRACKED] entries, forgets notifications that are no longer shown. One still in the
+     * shade is kept however many came after it, or its next update would flash again.
+     */
+    private fun trimHandled(justPosted: String) {
+        if (handled.size <= MAX_TRACKED) return
+        val shown = runCatching { activeNotifications?.mapTo(HashSet()) { it.key } }.getOrNull()
+        if (shown != null) handled.keys.retainAll { it == justPosted || it in shown }
+        else handled.keys.iterator().run { next(); remove() }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -387,6 +393,7 @@ class NotificationTrigger : NotificationListenerService() {
         synchronized(handled) {
             handled[info.notifKey] =
                 ConversationMatch.nextSeen(info, handled[info.notifKey], rule) ?: return false
+            trimHandled(info.notifKey)
             return true
         }
     }
@@ -430,8 +437,8 @@ class NotificationTrigger : NotificationListenerService() {
         const val TAG = "HiLightNotif"
 
         /**
-         * How many notification keys are tracked at once. Well past what a phone holds in the shade,
-         * so in practice only keys the listener never saw dismissed are ever evicted.
+         * How many notification keys are tracked before the ones no longer shown are dropped. Well
+         * past what a phone usually holds in the shade.
          */
         const val MAX_TRACKED = 200
     }
