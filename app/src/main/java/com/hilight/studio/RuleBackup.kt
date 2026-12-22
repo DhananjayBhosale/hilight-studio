@@ -78,8 +78,10 @@ internal object RuleBackup {
         val conflicts = ArrayList<AppRule>()
         var skipped = 0
         for (rule in imported) {
-            // A saved rule the app healed to a chat key by itself may have moved to a key-based id.
-            val saved = byId[rule.id] ?: existing.firstOrNull { ConversationMatch.isHealOf(it, rule) }
+            // In a backup from before rules had ids of their own, a rule the app has since healed to a
+            // chat key is recognised by its name, when only one saved chat has that name.
+            val saved = byId[rule.id] ?: rule.takeIf { it.stableId == null }
+                ?.let { old -> existing.filter { ConversationMatch.isHealOf(it, old) }.singleOrNull() }
             when {
                 saved == null -> additions += rule
                 sameSettings(saved, rule) -> skipped++

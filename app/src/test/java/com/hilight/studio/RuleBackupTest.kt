@@ -79,6 +79,22 @@ class RuleBackupTest {
         assertTrue(merged.conflicts.isEmpty())
     }
 
+    @Test fun `a rule with its own id is not taken for a same-name chat already saved`() {
+        val saved = AppRule(pkg = "com.chat", label = "Chat", conversationName = "Robin", conversationKey = "one", stableId = "uuid-1")
+        val other = saved.copy(conversationKey = null, stableId = "uuid-2")
+        val merged = RuleBackup.merge(listOf(saved), listOf(other))
+        assertEquals(listOf(saved, other), merged.rules)
+        assertEquals(1, merged.added)
+    }
+
+    @Test fun `an old backup without ids matches a healed rule only when one answers to the name`() {
+        val old = AppRule(pkg = "com.chat", label = "Chat", conversationName = "Robin")
+        val healed = old.copy(conversationKey = "one", stableId = "com.chat|NOTIFICATION|one")
+        assertEquals(1, RuleBackup.merge(listOf(healed), listOf(old)).skipped)
+        val second = healed.copy(conversationKey = "two", stableId = "com.chat|NOTIFICATION|two")
+        assertEquals(1, RuleBackup.merge(listOf(healed, second), listOf(old)).added)
+    }
+
     @Test fun `reject unsupported version malformed data and trailing content`() {
         val original = RuleBackup.encode(listOf(rule))
         rejects { RuleBackup.decode(JSONObject(original).put("version", 2).toString()) }
