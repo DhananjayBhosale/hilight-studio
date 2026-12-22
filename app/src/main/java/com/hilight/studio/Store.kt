@@ -466,6 +466,12 @@ internal enum class ScreenLifecycleAction {
     REFRESH_ONLY,
 }
 
+/**
+ * How long until the guards are checked again: 30 s, or the next full minute when that is sooner.
+ * Quiet hours start and end on a full minute, so a light no longer runs on for half a minute.
+ */
+internal fun nextGuardCheckMs(nowWallMs: Long): Long = minOf(30_000L, 60_000L - Math.floorMod(nowWallMs, 60_000L))
+
 /** Keeps ordinary alerts alive across a screen wake while preserving screen-off-only rules. */
 internal fun screenLifecycleAction(
     action: String?,
@@ -839,7 +845,7 @@ class Store private constructor(private val app: Context) {
         main.post(object : Runnable {
             override fun run() {
                 refreshSuppression()
-                main.postDelayed(this, 30_000)
+                main.postDelayed(this, nextGuardCheckMs(System.currentTimeMillis()))
             }
         })
         // Screen and power state both change far too fast for the 30s tick to be the only watcher —
@@ -869,6 +875,8 @@ class Store private constructor(private val app: Context) {
                 addAction(Intent.ACTION_POWER_CONNECTED)
                 addAction(Intent.ACTION_POWER_DISCONNECTED)
                 addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
             },
         )
         // Whenever Shizuku appears or disappears, re-push: a new user service starts stateless, and
