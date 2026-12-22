@@ -1474,12 +1474,21 @@ class Store private constructor(private val app: Context) {
     fun startLearning(pkg: String) {
         _learned.value = null
         _learnTarget.value = pkg
+        main.removeCallbacks(learnTimeout)
+        main.postDelayed(learnTimeout, LEARN_TIMEOUT_MS)
     }
 
-    /** Stops waiting. The UI must call this when it leaves the screen; nothing times out on its own. */
+    /** Stops waiting. The UI must call this when it leaves the screen; [learnTimeout] is the fallback. */
     fun stopLearning() {
+        main.removeCallbacks(learnTimeout)
         _learnTarget.value = null
     }
+
+    /**
+     * Ends a wait nothing answered: access can be granted while the listener is not running, and an
+     * app may post only notifications that name no chat. The dialog then offers the button again.
+     */
+    private val learnTimeout = Runnable { _learnTarget.value = null }
 
     /** Drops the captured chat once the UI has read it. */
     fun clearLearned() {
@@ -1578,7 +1587,7 @@ class Store private constructor(private val app: Context) {
     private fun captureLearned(ref: ConversationRef) {
         if (_learnTarget.value != ref.pkg) return
         _learned.value = ref
-        _learnTarget.value = null
+        stopLearning()
     }
 
     /**
@@ -3698,6 +3707,9 @@ class Store private constructor(private val app: Context) {
 
         /** How long anything the listener learns may sit in memory before it is written. */
         private const val FLUSH_MS = 2_000L
+
+        /** How long "Learn the next message" waits. */
+        private const val LEARN_TIMEOUT_MS = 5 * 60_000L
 
         /** Allows the renderer's bounded cleanup cycle to finish while still failing closed. */
         /**
