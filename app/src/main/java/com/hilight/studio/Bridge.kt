@@ -1,11 +1,14 @@
 package com.hilight.studio
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * File channel used by the ADB transport.
@@ -142,17 +145,39 @@ object Bridge {
      */
     fun writeState(ctx: Context, json: String) {
         // Off the main thread; a newer document replaces one still waiting (C-4).
-        val app = ctx.applicationContext ?: ctx
-        LatestWinsQueue.pushes.submit(STATE_FILE_KEY, json) { writeStateNow(app, it) }
+        submitState(ctx.applicationContext ?: ctx, json, stateWrites.incrementAndGet(), WRITE_RETRY_FIRST_MS)
     }
+
+    /** Counts [writeState] calls, so a retry can tell that a newer document has taken its place. */
+    private val stateWrites = AtomicLong()
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+
+    /**
+     * A write the storage refused is repeated, a little later each time, until it lands or a newer
+     * document replaces it. Otherwise a failed Off left the old look and the privacy lights running.
+     * Repeating is safe: every light in a document carries its own end time.
+     */
+    private fun submitState(app: Context, json: String, write: Long, retryMs: Long) {
+        LatestWinsQueue.pushes.submit(STATE_FILE_KEY, json) { document ->
+            if (!writeStateNow(app, document)) main.postDelayed({
+                if (stateWrites.get() == write) {
+                    submitState(app, document, write, (retryMs * 2).coerceAtMost(WRITE_RETRY_MAX_MS))
+                }
+            }, retryMs)
+        }
+    }
+
+    private const val WRITE_RETRY_FIRST_MS = 1_000L
+    private const val WRITE_RETRY_MAX_MS = 30_000L
 
     private const val STATE_FILE_KEY = "bridge-state-file"
 
+    /** Whether the document reached the file. */
     @Synchronized
-    private fun writeStateNow(ctx: Context, json: String) {
+    private fun writeStateNow(ctx: Context, json: String): Boolean {
         ensureFilesOnce(ctx)
         // Never let a bridge failure take the UI down with it.
-        runCatching {
+        return runCatching {
             val target = stateFile(ctx)
             val tmp = File(target.parentFile, target.name + ".tmp")
             tmp.writeText(json)
@@ -162,7 +187,7 @@ object Bridge {
                 target.writeText(json)
                 tmp.delete()
             }
-        }.onFailure { Log.w(TAG, "state write failed", it) }
+        }.onFailure { Log.w(TAG, "state write failed", it) }.isSuccess
     }
 
     /**
