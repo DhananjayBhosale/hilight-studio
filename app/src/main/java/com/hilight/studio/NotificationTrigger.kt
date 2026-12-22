@@ -136,10 +136,14 @@ class NotificationTrigger : NotificationListenerService() {
         store.notePeek(info)
         store.noteConversation(info)
 
-        if (info.isGroupSummary) return                 // the app's own "3 new messages" wrapper
-        if (info.isOngoing) return                      // media/progress notifications repeat a lot
+        // The app's own "3 new messages" wrapper, and media/progress notifications that repeat a lot.
+        if (info.isGroupSummary || info.isOngoing) {
+            reminders.remove(sbn.key)
+            return
+        }
         val matched = store.ruleForMessage(info)
         if (!isNewMessage(info, matched)) {
+            updateReminder(sbn, matched)
             // The stamps go in the line because they are the only way to tell a genuine duplicate
             // (identical stamp) from a message that arrived carrying an older one — a resend, or a
             // sender whose clock runs behind, both of which look like a re-post from here.
@@ -247,6 +251,19 @@ class NotificationTrigger : NotificationListenerService() {
             isSilentNotification(ranking.importance, channel == null || channel.sound != null, channel?.shouldVibrate() == true)
         } else false
         return NotificationPeek.read(sbn).copy(isSilent = silent)
+    }
+
+    /** An update that does not flash can still match another rule, whose reminder times then count. */
+    private fun updateReminder(sbn: StatusBarNotification, winner: AppRule?) {
+        val waiting = reminders[sbn.key] ?: return
+        when {
+            winner == null || !winner.repeatWhilePending -> reminders.remove(sbn.key)
+            winner.id != waiting.ruleId -> reminders.posted(
+                sbn.key, winner.id, sbn.postTime, SystemClock.elapsedRealtime(), winner.safeRepeatIntervalMs,
+            )
+            else -> return
+        }
+        scheduleTick()
     }
 
     private fun seedReminders() {

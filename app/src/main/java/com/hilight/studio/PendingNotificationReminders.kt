@@ -12,6 +12,7 @@ internal class PendingNotificationReminders {
     }
 
     fun latest(): Entry? = entries.values.lastOrNull()
+    operator fun get(key: String): Entry? = entries[key]
     fun remove(key: String) { entries.remove(key) }
     fun retain(keys: Set<String>) { entries.keys.retainAll(keys) }
     fun clear() { entries.clear() }
