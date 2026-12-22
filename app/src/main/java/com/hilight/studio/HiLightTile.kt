@@ -34,6 +34,7 @@ class HiLightTile : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        stopWatching()                 // Android may start listening again without a stop between
         val listening = MainScope().also { scope = it }
         // Whatever changes the tile's inputs while it is shown re-renders it (NIT-12): a status read
         // that lands later, the switch, a guard, the look.
@@ -59,10 +60,19 @@ class HiLightTile : TileService() {
     }
 
     override fun onStopListening() {
+        stopWatching()
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        stopWatching()
+        super.onDestroy()
+    }
+
+    private fun stopWatching() {
         scope?.cancel()
         scope = null
         refreshJob = null
-        super.onStopListening()
     }
 
     /**
