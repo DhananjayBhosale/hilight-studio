@@ -76,8 +76,27 @@ renderer only after its identity, PID, owner, released state revision, closed se
 cleanup, and idle privacy state all match. A denied or failed request leaves output off and exposes
 the Shizuku/ADB fallbacks.
 
-Root cleanup keeps exact process-identity checks. The exact old renderer gets `SIGTERM` and about
-five seconds to run its shutdown cleanup. If the same process identity is still there, it gets
+Root cleanup keeps exact process-identity checks. The exact old renderer is asked to stop with a
+request file named for that exact process, `/data/local/tmp/hilight-stop.<pid>.<start ticks>`
+(`StopRequest`), the start time being field 22 of its `/proc` stat, so a later process that reuses
+the pid never acts on it and its start-up cleanup can never delete a request meant for it. Stoppers
+also write the older `hilight-stop.<pid>` holding the start ticks, for renderers from earlier builds;
+current renderers read it only as a fallback, and a legacy file with no start time falls back to its
+modification time. Both files are written under a temporary name and renamed into place; a failed
+write or rename removes its temporary file. The exact file decides success: the legacy copy is
+best-effort, so its failure never cuts the grace period short with a signal. A stopper that can't
+read a numeric start time publishes nothing and signals instead, and only after checking that the
+pid still has the same identity: root cleanup reads the whole command line again and signals only
+when it is non-empty and equal to the one it validated, so a pid reused at that moment, or one it
+can't read, gets nothing. Root cleanup reads argv with the shell's NUL-delimited `read`, keeping
+argument boundaries: it validates the helper argument by argument (entry point, `--owner`, exact
+`--instance`) and compares a length-prefixed record of every argument, so one argument holding the
+helper's words separated by spaces never passes for the helper. A renderer's start-up cleanup deletes only exact requests for
+other start times, never its own, nothing when its own start time is unknown, and never the legacy
+file, which its non-deleting reader ignores when stale. The old renderer gets about five seconds to
+run `Engine.stop()` and exit. ART runs no shutdown hooks on `SIGTERM` or `SIGINT` (checked with an
+`app_process` probe on Android 17), so a signal would kill it with no LED cleanup; `SIGTERM` is sent
+only if the request file can't be created. If the same process identity is still there, it gets
 `SIGKILL` and about three more seconds; process death releases its binder session, and the new
 renderer's startup cleanup clears any panel state left behind. A zombie counts as exited, including
 one already waiting to be reaped when cleanup starts, and so does a recorded PID now reused by a
@@ -108,14 +127,26 @@ yet confirmed on an affected phone.
 
 **Shizuku transport (no computer).** Shizuku v12 or newer launches `HiLightUserService` into a
 shell-UID process (`daemon(true)`, so it outlives the UI) and the app holds a real binder to it. State
-is pushed straight in. The app's status poll reads the renderer off the main thread and waits at most
-1 s; a renderer that answers late counts as unconfirmed until it answers again, so a busy engine lock
-can't freeze the app. The app first peeks at the existing user-service version so it does
+is pushed straight in, off the main thread: each destination (one binder, the bridge state file) has
+its own delivery lane, newest document wins, and a waiting deliberate start (`arm`) survives into the
+document that replaces it. The app's status poll reads the renderer off the main thread and waits at
+most 1 s; a read that overlaps another for the same binder shares its answer. Pushes and the poll use
+a read from the last second (or an older one, up to 5 s, while a new one is made), so a moving slider
+never waits on the renderer. A renderer that answers late counts as unconfirmed until it answers
+again, so a busy engine lock can't freeze the app; output held dark meanwhile is sent again once the
+same connection answers. An idle, released renderer parks its render loop until a new state, a
+privacy snapshot or stop arrives. The app first peeks at the existing user-service version so it does
 not invoke a mismatched AIDL interface. Before visible/current state replay, the current source
-requires renderer contract 1, implementation revision 9, status schema 6, clear algorithm 1, app
-version code 11, and composite Shizuku service version 1109. A mismatch may receive only a minimal
+requires renderer contract 1, implementation revision 13, status schema 6, clear algorithm 1, and
+the composite Shizuku service version (app version code × 100 + revision, 2113 for 1.0.19-rc.1). A mismatch may receive only a minimal
 disabled state to hold output dark; it is removed and rebound once, and every other transport remains
-fenced until the rejected binder is confirmed disconnected. Verified running as `shell` uid 2000.
+fenced until the rejected binder is confirmed disconnected. If an unexpected second service appears
+while the current one owns output, both get that disabled state; when the second one is confirmed
+dead and the same first renderer still answers a ping, the fence is lifted and the current output
+is routed to it as usual. That ping runs off the main thread; a failed one is retried with backoff
+(0.25 s up to every 5 s) and is never taken as the first renderer's exit, and before restoring it the
+backend checks again that it is the same tracked renderer with no new quarantine or removal.
+Verified running as `shell` uid 2000.
 
 **ADB transport (fallback).** `AdbHelper` ships inside the APK, so the start command launches it with
 no file to push. Every direct launch must include a valid explicit `--instance` value; the helper
@@ -123,8 +154,10 @@ refuses an absent/invalid identity and takes a singleton process lock before sta
 synchronous startup cleanup can take roughly 2–3 seconds before it reports ready. Cross-UID binder is
 not usable there: a shell-UID process that touches a `ContentProvider` is killed by ActivityManager
 (verified), which rules out both a provider bridge and `ContentObserver` push. So that transport
-exchanges two small JSON files instead. Its status carries the same renderer identity, and `SIGTERM`
-runs `Engine.stop()` once before `app_process` exits.
+exchanges two small JSON files instead. Its status carries the same renderer identity. A stop request
+file runs `Engine.stop()` once before `app_process` exits; `SIGTERM` does not (ART runs no shutdown
+hooks on signals). The Shizuku service watches for the same file, and the app stops it through
+`unbindUserService(remove = true)`, which calls `destroy()`.
 
 **File ownership rule that matters** for the ADB transport: on external storage a file keeps the UID
 of whoever created it. A file created by the shell is unreadable by the app, but the shell *can* write
@@ -141,12 +174,32 @@ matching released revision plus a stopped privacy observer. After the source's e
 binder exit is proven, the replacement first receives a fully disabled one-shot cleanup request. The
 app waits for that exact request to be accepted and for its revision to become terminal, closed, and
 released before replaying desired output. A timeout fails closed instead of treating a Binder return
-or stale heartbeat as proof that the LEDs were released.
+or stale heartbeat as proof that the LEDs were released. A renderer accepts the request only while
+its light session is closed, so one still lit from the app's previous process (an app update) marks
+it seen but not accepted; as soon as that renderer reports a closed, terminal state the app sends
+the request again with a new id, up to three times, instead of waiting out the timeout. The proof
+required is the same.
 
 The app also watches file-bridge heartbeats. If a fresh current ADB/root instance appears while no
 handoff or root transition is active, it retargets and re-pushes the saved current state exactly once
-with `arm=false`. This lets a legitimately restarted helper resume without restarting the auto-off
-clock. These are software/framework ownership guarantees; neither sequence observes the physical LED.
+with `arm=false`. Every output document states the ambient window (`ambientWindow`): the one the user
+started, as an id and its original elapsed-realtime deadline, or, when none is open, a closed one
+(deadline 0) whose id covers every window started so far. A renderer opens each id once, for the time
+left only, and ends its own window on a closed statement, so a window ended by switching off, a
+guard or its deadline can't light again from a later document without a start, even if the document
+that ended it never arrived. Lifecycle idles (handoff, stand-down, discovery) carry no statement, so
+the same renderer resumes the window afterwards. Only the master switch, with every ordinary guard
+clear, allows the ambient window; the master switch also gates privacy rules. A Test with master off,
+or one shown through the face-down or screen-off gate, lights its own layer with a closed window and
+nothing under it. Store decides the window at the start of every send, before discovery, root
+startup, a handoff or the incompatible-service fence can hold it, so a guard ends the window even
+while one of them holds routing; only a lifecycle-only hold keeps it for the replay. Switching on is a
+start even when root startup takes the routing; automatic root starts open nothing. Finite alerts
+and Test previews carry their absolute end (`until`) on the same clock: Store stops counting one at
+that moment, for output and for every check of whether an alert is still active (another signal,
+the LED cleanup retry), and a renderer shows a late copy only for the time left, or not at all. So a
+legitimately restarted helper (or one taking over after a reset or a transport change) resumes
+without restarting the auto-off clock, and a delayed or repeated document can't extend it. These are software/framework ownership guarantees; neither sequence observes the physical LED.
 
 Output layering, highest first:
 
@@ -173,7 +226,10 @@ can always be switched off even if the current phone has no suitable sensor.
 `ForegroundWatcher` is the app's existing `specialUse` foreground service. Its work plan now tracks
 foreground apps, phone position, or both, so this feature adds no second service and no new permission.
 The service prefers a wake-up gravity sensor, then a wake-up accelerometer, before falling back to
-non-wake variants. Its ongoing low-priority notification explains which work is active. Android limits
+non-wake variants. It asks for 1.5 s batched delivery only when the sensor has a hardware FIFO; a
+sensor without one (the Pixel's fused gravity sensor refused batching with BAD_VALUE) gets plain
+updates at the normal rate, and a refused batched registration falls back to them once, logged
+once per process. Its ongoing low-priority notification explains which work is active. Android limits
 continuous sensor delivery to ordinary background apps, which is why the foreground service is part of
 the feature rather than an optional optimisation.
 
@@ -185,10 +241,15 @@ than five seconds all fail closed.
 
 The global condition is part of `GuardState`, not an early return in `Store.send`. Suppression still
 produces the normal `enabled=false` renderer document, preserving session release, cleanup, transport
-handoff, and stale-renderer fencing. A face-down-gated notification is checked once in the listener
+handoff, and stale-renderer fencing. The periodic and broadcast guard re-check sends whenever the
+shown reason or any guard permission (ambient, alerts, Test preview, privacy output) differs from
+what the last send planned with. With the screen on under screen-off-only the shown reason stays
+SCREEN_ON, so Battery Saver, quiet hours or a low battery changing what alerts and privacy output
+may do still reaches the renderer, unarmed. A face-down-gated notification is checked once in the listener
 and again on Store's main thread; lifting the phone while it is active releases it immediately through
 the same alert cleanup path. A finite manual Test preview bypasses only this position gate so the
-person can see the preview while holding the phone; quiet-hours and power guards still apply.
+person can see the preview while holding the phone; quiet-hours and power guards still apply. The
+bypass covers the preview's own layer only: no ambient window opens or stays open under it.
 
 ## The device illustration
 
@@ -246,7 +307,7 @@ cannot bypass the UI ceiling:
 | Per-app notification | 10 s | 1 min, behind two warnings |
 | Alert hard clamp | Not configurable | 60 s, whatever the app asks for |
 | Open-ended holds ("while open") | Not configurable | capped at the auto-off value |
-| Duty cycle | Not configurable | at most 50% of any 10-minute window |
+| Duty cycle | Not configurable | 50% budget per fixed 10-minute interval, starting at the first frame. The budget resets at each boundary. |
 | Sustained brightness | Not configurable | eases to 55% after 10 s of unbroken light |
 
 Two details that matter:
@@ -287,9 +348,11 @@ in the address book and a contact saved as `Sujay (work)` would otherwise never 
 from a name records the chat's `shortcutId` the first time it matches, after which renaming cannot
 break it.
 
-Resolution is most-specific-first: a conversation rule for the app, then a conversation rule on the
-"any app" sentinel (the same person across WhatsApp and SMS), then the app's plain rule, then the
-catch-all.
+Resolution follows the order the rule editor states: a conversation rule for the app, then a
+conversation rule on the "any app" sentinel (the same person across WhatsApp and SMS), then text
+rules whose words the notification contains, for this app or for any app alike (the top one wins),
+then the app's plain rule, then the plain catch-all. A rule whose text the notification doesn't
+contain takes no part.
 
 Things learned from the framework rather than assumed, both of which would have shipped bugs:
 
@@ -301,8 +364,14 @@ Things learned from the framework rather than assumed, both of which would have 
   from `EXTRA_IS_GROUP_CONVERSATION`, or the visible extra, and nothing else.
 - Messaging apps re-post the *same* notification on every change to the conversation, so a chat is
   ignored unless it carries a newer message stamp than the last one handled for that notification key.
+  A chat whose messages carry no time of their own falls back to the post time, which moves on every
+  re-post, so it also has to say something new. An update flagged `FLAG_ONLY_ALERT_ONCE` (a score, a
+  timer, a download) never fires again for a key already acted on, as Android itself stays silent on
+  it; a plain update without the flag still fires, as Android alerts for it too.
   Group summaries (`FLAG_GROUP_SUMMARY`) are dropped outright, or a bundled app would flash twice and
-  the summary's text would match a rule naming any one member.
+  the summary's text would match a rule naming any one member. The chat picker leaves out summaries,
+  ongoing notifications, and plain titles that are clearly not chats (only-alert-once updates, and
+  categories such as progress, navigation or alarm); a real chat is always offered.
 
 Per-app coverage is uneven, and honestly so: WhatsApp, Google Messages and Telegram give a
 `shortcutId` and a named `Person`; Slack gives MessagingStyle on recent versions and a title on older
@@ -366,10 +435,11 @@ silence a configured microphone rule.
   observed dark. **Copy LED diagnostics** exports an allowlist of device
   build, renderer identity, transport, session/cleanup state, and revisions; it excludes notification
   data, packages, accounts, stable device identifiers, and logcat.
-- ADB reset sends `SIGTERM` through the constrained helper-process pattern, treats an app-process with
-  an unreadable/empty cmdline as unresolved, waits up to 6.5 seconds, and skips launch if any exact
+- ADB reset asks each matched renderer to stop with a `StopRequest` file through the constrained
+  helper-process pattern, falls back to `SIGTERM` after 4.5 seconds, treats an app-process with an
+  unreadable/empty cmdline as unresolved, waits up to 6.5 seconds, and skips launch if any exact
   HiLight renderer survives. Root takeover additionally validates the exact PID, owner, and command
-  line. A current helper's shutdown hook runs the bounded stop cleanup once before exit; the singleton
+  line. A current helper runs the bounded stop cleanup once before exit when it sees the request; the singleton
   lock and post-exit cleanup/replay fence keep takeover failed closed on a mismatched or unresponsive
   process.
 - The black-only mitigation has not yet been physically validated on a Pixel 11 Pro that reproduces

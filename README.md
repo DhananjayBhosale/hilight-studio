@@ -151,7 +151,7 @@ phone can prove whether the LED itself switched off. See the
 After setup, grant **Notification access** for notification rules and **Usage access** for
 foreground-app rules. Privacy activity rules observe Android's active microphone or camera state in
 the privileged renderer and do not need either permission. Turn on **Live**, then choose a look in
-**Style**. A new installation starts with its always-on style set to **Off**.
+**Style**. A new installation starts with its main style set to **Off**.
 
 ## Safety limits
 
@@ -163,7 +163,7 @@ The renderer enforces these limits even if app state is edited:
 - Privacy activity rules run only while the microphone or camera remains active. Their default rhythm
   is 10 seconds on, 10 seconds off, with a 1-minute maximum per continuous use.
 - Sustained brightness tapers after 10 seconds of continuous light.
-- The array can be active for at most half of any 10-minute window.
+- The renderer counts up to five minutes of light in each fixed 10-minute interval. Light can continue across an interval boundary.
 - Battery Saver, low-battery, quiet-hours, screen-state, and Do Not Disturb rules can pause output.
 
 Long, continuous use of the HiLight LEDs has not been tested. If you build the project yourself, you can change the timing and safety values in your copy. Custom builds are your responsibility.
