@@ -21,12 +21,19 @@ internal object RuleBackup {
     )
 
     fun encode(rules: List<AppRule>): String {
-        val text = JSONObject().put("format", "hilight-rules").put("version", VERSION)
-            .put("rules", JSONArray().also { array -> rules.forEach { array.put(it.toPrefsJson()) } })
-            .toString(2)
+        val text = document(rules)
         decode(text) // Export only files which this version can safely restore.
         return text
     }
+
+    /** Without line breaks, so whatever was read from a file also fits in one again. */
+    private fun document(rules: List<AppRule>): String =
+        JSONObject().put("format", "hilight-rules").put("version", VERSION)
+            .put("rules", JSONArray().also { array -> rules.forEach { array.put(it.toPrefsJson()) } })
+            .toString()
+
+    private fun fitsInFile(text: String): Boolean =
+        text.length <= MAX_BYTES && text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES
 
     /** The first rule whose keyword is too long for a backup, so the export can name it. */
     fun ruleWithOverlongKeyword(rules: List<AppRule>): AppRule? = rules.firstOrNull { it.keyword.length > MAX_KEYWORD }
@@ -39,9 +46,7 @@ internal object RuleBackup {
         if (typed.length <= MAX_KEYWORD || typed.length < current.length) typed else current
 
     fun decode(text: String): List<AppRule> {
-        require(text.length <= MAX_BYTES && text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) {
-            "Rule backup is larger than 1 MB."
-        }
+        require(fitsInFile(text)) { "Rule backup is larger than 1 MB." }
         try {
             val reader = JSONTokener(text)
             val root = reader.nextValue() as? JSONObject ?: error("Expected an object")
@@ -90,7 +95,10 @@ internal object RuleBackup {
         }
         val total = existing.size + additions.size
         if (total > MAX_RULES) throw TooManyRules(total)
-        return MergeResult(existing + additions, additions.size, skipped, conflicts)
+        val rules = existing + additions
+        // Rules that together no longer fit in one file could be imported but never exported again.
+        require(additions.isEmpty() || fitsInFile(document(rules))) { "The rules would be larger than 1 MB." }
+        return MergeResult(rules, additions.size, skipped, conflicts)
     }
 
     /** Ignores identity bookkeeping, the on/off switch and a chat key the app learned by itself. */

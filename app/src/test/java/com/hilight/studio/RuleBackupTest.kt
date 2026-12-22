@@ -79,6 +79,25 @@ class RuleBackupTest {
         assertTrue(merged.conflicts.isEmpty())
     }
 
+    @Test fun `an import that would make the rules too large to export is refused`() {
+        fun batch(prefix: String) = List(150) {
+            AppRule(pkg = "com.example.chat", label = "Chat", keyword = "k".repeat(RuleBackup.MAX_KEYWORD), stableId = "$prefix$it")
+        }
+        val first = RuleBackup.merge(emptyList(), RuleBackup.decode(RuleBackup.encode(batch("a"))))
+        assertEquals(150, RuleBackup.decode(RuleBackup.encode(first.rules)).size)
+        rejects { RuleBackup.merge(first.rules, batch("b")) }
+    }
+
+    @Test fun `every backup file that can be read can be written again`() {
+        // One compact file just under the limit: written with line breaks it no longer fitted.
+        val rules = List(400) {
+            AppRule(pkg = "com.example.chat", label = "Chat", keyword = "k".repeat(2_050), look = null, stableId = "r$it")
+        }
+        val compact = envelope(JSONArray().also { a -> rules.forEach { a.put(it.toPrefsJson()) } })
+        assertTrue("${compact.length}", compact.length in 1_000_000..RuleBackup.MAX_BYTES)
+        assertEquals(rules, RuleBackup.decode(RuleBackup.encode(RuleBackup.decode(compact))))
+    }
+
     @Test fun `a rule with its own id is not taken for a same-name chat already saved`() {
         val saved = AppRule(pkg = "com.chat", label = "Chat", conversationName = "Robin", conversationKey = "one", stableId = "uuid-1")
         val other = saved.copy(conversationKey = null, stableId = "uuid-2")
