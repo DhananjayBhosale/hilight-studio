@@ -1581,6 +1581,7 @@ class Store private constructor(private val app: Context) {
         val key = info.shortcutId
         if (key.isNullOrBlank()) return rule
         if (!rule.isConversationRule || !rule.conversationKey.isNullOrBlank()) return rule
+        if (!ConversationMatch.chatIdIsRules(rule, info)) return rule
         val healed = rule.copy(conversationKey = key)
         // The rule may have been edited or deleted while the alert was still in flight; a slot that is
         // no longer there must not be recreated from a stale copy.

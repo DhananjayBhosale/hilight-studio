@@ -341,15 +341,20 @@ object ConversationMatch {
         // different chat and no amount of name similarity should override that.
         val ruleKey = rule.conversationKey
         val infoKey = info.shortcutId
+        val want = normalise(rule.conversationName)
+        val sender = normalise(info.sender)
         if (!ruleKey.isNullOrBlank() && !infoKey.isNullOrBlank()) {
-            return if (ruleKey == infoKey) MatchStrength.KEY else null
+            if (ruleKey == infoKey) return MatchStrength.KEY
+            // A group has an id of its own, so it can never equal the person's. In a group only the
+            // name says who is speaking.
+            return MatchStrength.NAME.takeIf {
+                info.isGroup && followsPersonIntoGroups(rule) && want.isNotEmpty() && sender == want
+            }
         }
 
-        val want = normalise(rule.conversationName)
         if (want.isEmpty()) return null
 
         val group = normalise(info.conversationTitle)
-        val sender = normalise(info.sender)
         val title = normalise(info.title)
 
         // A rule naming the group itself fires for anything said in it.
@@ -373,6 +378,16 @@ object ConversationMatch {
         }
         return null
     }
+
+    /** A rule about one person that also covers what they say in groups. */
+    private fun followsPersonIntoGroups(rule: AppRule): Boolean = rule.includeGroups && !rule.conversationIsGroup
+
+    /**
+     * Whether [info]'s chat id belongs to the chat [rule] is about. A person's rule can match in a
+     * group, whose id would turn it into a rule for everyone there.
+     */
+    fun chatIdIsRules(rule: AppRule, info: MessageInfo): Boolean = !info.isGroup ||
+        (!followsPersonIntoGroups(rule) && normalise(info.conversationTitle) == normalise(rule.conversationName))
 
     /**
      * Can this rule ever fire?

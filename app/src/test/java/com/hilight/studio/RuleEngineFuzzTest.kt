@@ -167,10 +167,15 @@ internal object RuleEngineReference {
     private fun chatStrength(rule: AppRule, info: MessageInfo): Int? {
         val ruleKey = rule.conversationKey?.takeIf { it.isNotBlank() }
         val infoKey = info.shortcutId?.takeIf { it.isNotBlank() }
-        if (ruleKey != null && infoKey != null) return if (ruleKey == infoKey) 4 else null
         val name = clean(rule.conversationName)
-        if (name.isEmpty()) return null
         val group = !info.conversationTitle.isNullOrBlank()
+        if (ruleKey != null && infoKey != null) {
+            if (ruleKey == infoKey) return 4
+            // A group's id is never the person's, so there their name decides.
+            val personInGroup = group && rule.includeGroups && !rule.conversationIsGroup
+            return if (personInGroup && name.isNotEmpty() && clean(info.sender) == name) 3 else null
+        }
+        if (name.isEmpty()) return null
         val personAllowed = !group || rule.includeGroups
         return when {
             group && clean(info.conversationTitle) == name -> 3
