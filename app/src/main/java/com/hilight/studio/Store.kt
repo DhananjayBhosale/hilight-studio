@@ -623,10 +623,11 @@ class Store private constructor(private val app: Context) {
     val learned: StateFlow<ConversationRef?> = _learned.asStateFlow()
 
     /**
-     * The last few notifications the listener looked at, newest first. Never persisted.
+     * The last few notifications the listener looked at, newest first, without their message text.
+     * Never persisted.
      *
-     * A [MessageInfo] carries the sender and the message body, so writing this list to disk would turn
-     * a debugging aid into a copy of the user's messages that outlives the process that needed it.
+     * A [MessageInfo] carries the sender and the chat, so writing this list to disk would turn
+     * a debugging aid into a record of the user's chats that outlives the process that needed it.
      * Losing the list whenever the listener restarts is the right trade: it only exists to answer "why
      * didn't my rule fire?" about a notification that just arrived.
      */
@@ -1501,8 +1502,13 @@ class Store private constructor(private val app: Context) {
      */
     fun notePeek(info: MessageInfo) {
         onMain {
-            _recentPeeks.value = (listOf(info) + _recentPeeks.value).take(MAX_PEEKS)
+            _recentPeeks.value = (listOf(info.copy(text = null)) + _recentPeeks.value).take(MAX_PEEKS)
         }
+    }
+
+    /** Empties the inspector once HiLight may no longer read notifications. */
+    fun forgetPeeks() {
+        onMain { _recentPeeks.value = emptyList() }
     }
 
     /**

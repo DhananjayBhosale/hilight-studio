@@ -231,6 +231,7 @@ class NotificationTrigger : NotificationListenerService() {
     override fun onListenerDisconnected() {
         synchronized(handled) { handled.clear() }
         connected = false
+        if (!hasNotificationListenerAccess(this)) store.forgetPeeks()
         observationScope?.cancel()
         observationScope = null
         clearSignals()
