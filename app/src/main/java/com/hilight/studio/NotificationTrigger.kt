@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Turns notifications from chosen apps into HiLight alerts.
@@ -346,11 +347,16 @@ class NotificationTrigger : NotificationListenerService() {
         scheduleTick()
     }
 
+    /** Counts alerts handed over, so one that waited for its colour can tell a newer one came. */
+    private val alertTurn = AtomicLong()
+
     private fun fireRule(rule: AppRule, notificationKey: String, owner: String, savedRule: AppRule = rule) {
+        val turn = alertTurn.incrementAndGet()
         if (!rule.useAppColor || rule.randomColor) { store.fireAlert(rule, owner); return }
         observationScope?.launch {
             val notification = runCatching { activeNotifications?.firstOrNull { it.key == notificationKey } }.getOrNull() ?: return@launch
             val coloured = AppColor.applyTo(rule, this@NotificationTrigger, notification.packageName)
+            if (alertTurn.get() != turn) return@launch
             // Icon lookup never keeps a removed notification or an edited rule alive.
             if (store.rules.value.none { it == savedRule || (it.id == savedRule.id && it.copy(conversationKey = savedRule.conversationKey) == savedRule) } ||
                 runCatching { activeNotifications?.none { it.key == notificationKey } }.getOrNull() != false ||
