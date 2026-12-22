@@ -340,8 +340,8 @@ class NotificationDecisionFuzzTest {
             idle()
 
             // Group summaries and ongoing notifications never flash. A chat message is news when it is
-            // newer than the last one acted on for this notification since it was last dismissed or
-            // the listener last rebound (README/TECHNICAL: an older stamp looks like a resend). A plain
+            // newer than the last one acted on for this notification since it was last dismissed
+            // (README/TECHNICAL: an older stamp looks like a resend). A plain
             // notification carries no message stamp; any post with content not yet acted on is news.
             val news = !p.summary && !p.ongoing && if (p.chat.messaging) {
                 val last = chatStamps[p.key]
@@ -419,8 +419,11 @@ class NotificationDecisionFuzzTest {
                 }
                 else -> {
                     service.onListenerDisconnected()
-                    acted.clear()
-                    chatStamps.clear()
+                    // What is still shown counts as acted on; anything else was forgotten when removed.
+                    active.forEach { p ->
+                        if (p.chat.messaging) chatStamps[p.key] = maxOf(chatStamps[p.key] ?: 0L, p.stampMs)
+                        else acted[p.key] = mutableSetOf(p.contentId)
+                    }
                     service.onListenerConnected()
                     apply(env, service)
                     idle()

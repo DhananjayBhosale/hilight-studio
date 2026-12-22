@@ -526,6 +526,15 @@ object ConversationMatch {
     }
 
     /**
+     * What to remember about [info] when the listener connects and finds it already shown, so the same
+     * post is not taken for a new one. [seen] is what was known before, [rule] the rule it matches.
+     */
+    fun alreadyShown(info: MessageInfo, seen: SeenPost?, rule: AppRule?): SeenPost = seenPostOf(info).copy(
+        stampMs = if (info.messageStampMs > 0) maxOf(info.messageStampMs, seen?.stampMs ?: 0L) else info.postTimeMs,
+        textRules = seen?.textRules.orEmpty() + setOfNotNull(rule?.takeIf { it.keyword.isNotBlank() }?.id),
+    )
+
+    /**
      * What to remember when [info] should be acted on, or null when it should be skipped. [rule] is the
      * rule that wins for it, if any.
      *

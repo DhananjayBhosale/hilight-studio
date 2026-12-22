@@ -35,4 +35,39 @@ class SeenNotificationsTest {
             .apply { isAccessible = true }.get(rig.service) as Map<*, *>
         assertTrue("${handled.size}", handled.size <= 201)
     }
+
+    @Test fun `a reconnected listener does not replay a notification still in the shade`() {
+        val rig = ListenerRig(mail)
+        rig.post(1, mail.pkg, "hello", 1_000)
+        assertEquals("mail", rig.flashing)
+        rig.store.cancelAlert()
+        rig.rebind()
+        assertNull(rig.flashing)
+        rig.post(1, mail.pkg, "hello", 1_000)
+        assertNull("the same post again", rig.flashing)
+        rig.post(1, mail.pkg, "news", 2_000)
+        assertEquals("a newer one", "mail", rig.flashing)
+    }
+
+    @Test fun `a notification that was dismissed while the listener was away counts as new`() {
+        val rig = ListenerRig(mail)
+        rig.post(1, mail.pkg, "hello", 1_000)
+        rig.store.cancelAlert()
+        rig.drop(1)
+        rig.rebind()
+        rig.post(1, mail.pkg, "hello", 1_000)
+        assertEquals("mail", rig.flashing)
+    }
+
+    @Test fun `a text rule first reached after a reconnect still lights once`() {
+        val rig = ListenerRig(code)
+        rig.post(1, mail.pkg, "waiting", 1_000, alertOnce = true)
+        rig.rebind()
+        rig.post(1, mail.pkg, "code 1", 2_000, alertOnce = true)
+        assertEquals("code", rig.flashing)
+        rig.store.cancelAlert()
+        rig.rebind()
+        rig.post(1, mail.pkg, "code 2", 3_000, alertOnce = true)
+        assertNull(rig.flashing)
+    }
 }

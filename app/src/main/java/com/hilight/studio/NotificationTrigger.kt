@@ -72,6 +72,7 @@ class NotificationTrigger : NotificationListenerService() {
         // wait for an unrelated notification first.
         store.syncForegroundWatcher()
         connected = true
+        seedHandled()
         store.deviceSignals.onInterruptionFilterChanged(currentInterruptionFilter)
         if (store.enabled.value && locked()) seedReminders()
         observationScope?.cancel()
@@ -223,13 +224,8 @@ class NotificationTrigger : NotificationListenerService() {
         }.onFailure { Log.w(TAG, "could not handle removal", it) }
     }
 
-    /**
-     * Everything the de-duplication map holds describes notifications that were on screen while this
-     * listener was bound. After a rebind the shade has moved on without us, so the old stamps can only
-     * be misleading.
-     */
+    /** What was handled is kept: [seedHandled] compares it with the shade on the next connection. */
     override fun onListenerDisconnected() {
-        synchronized(handled) { handled.clear() }
         connected = false
         if (!hasNotificationListenerAccess(this)) store.forgetPeeks()
         observationScope?.cancel()
@@ -265,6 +261,30 @@ class NotificationTrigger : NotificationListenerService() {
             else -> return
         }
         scheduleTick()
+    }
+
+    /**
+     * Brings [handled] in line with the shade after a (re)connection, without flashing anything. A
+     * notification already shown is not news when its app posts it again; one that went away meanwhile
+     * is forgotten. One posted moments ago may still be on its way here, so it keeps its old entry.
+     */
+    private fun seedHandled() {
+        val active = runCatching { activeNotifications?.toList() }.getOrNull()
+        synchronized(handled) {
+            if (active == null) {
+                handled.clear()
+                return
+            }
+            handled.keys.retainAll(active.mapTo(HashSet()) { it.key })
+            val now = System.currentTimeMillis()
+            for (sbn in active) runCatching {
+                if (isOwnStatusNotification(sbn) || now - sbn.postTime in 0 until JUST_POSTED_MS) return@runCatching
+                val info = readMessage(sbn)
+                if (info.notifKey.isEmpty() || info.isGroupSummary || info.isOngoing) return@runCatching
+                handled[info.notifKey] =
+                    ConversationMatch.alreadyShown(info, handled[info.notifKey], store.ruleForMessage(info))
+            }
+        }
     }
 
     private fun seedReminders() {
@@ -459,5 +479,8 @@ class NotificationTrigger : NotificationListenerService() {
          * past what a phone usually holds in the shade.
          */
         const val MAX_TRACKED = 200
+
+        /** Longer than the time between a post and its callback, even while the app is starting. */
+        const val JUST_POSTED_MS = 5_000L
     }
 }
