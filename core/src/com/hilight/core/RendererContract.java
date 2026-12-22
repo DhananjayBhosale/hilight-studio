@@ -22,7 +22,7 @@ public final class RendererContract {
      * this number changes. {@code RendererRevisionGuardTest} fails when those sources change
      * without a new line in core/renderer-revision.txt.</p>
      */
-    public static final int IMPLEMENTATION_REVISION = 14;
+    public static final int IMPLEMENTATION_REVISION = 15;
 
     /** Version of the JSON status document emitted by {@link Engine#status()}. */
     public static final int STATUS_SCHEMA_VERSION = 6;
