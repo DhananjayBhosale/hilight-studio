@@ -165,6 +165,8 @@ class DeviceSignals(
     context: Context,
     private val show: (owner: String, look: Ambient, durationMs: Int) -> Boolean,
     private val cancel: (owner: String) -> Unit,
+    /** Do Not Disturb may have changed; runs before its own signal is shown. */
+    private val onFilterChanged: () -> Unit = {},
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("hilight", Context.MODE_PRIVATE)
@@ -293,6 +295,7 @@ class DeviceSignals(
     fun onInterruptionFilterChanged(filter: Int) {
         val activated = dndWasActivated(previousFilter, filter)
         previousFilter = filter
+        onFilterChanged()
         if (masterEnabled && settings.value.dndEnabled && activated) {
             show(OWNER_DND, dndSignalLook(settings.value), SIGNAL_DURATION_MS)
         }

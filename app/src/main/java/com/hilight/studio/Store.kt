@@ -496,7 +496,7 @@ class Store private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences("hilight", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
-    val deviceSignals = DeviceSignals(app, ::showDeviceSignal, ::cancelOwnedAlert)
+    val deviceSignals = DeviceSignals(app, ::showDeviceSignal, ::cancelOwnedAlert, ::stopAlertHeldByDnd)
     val shizukuRecovery = ShizukuRecoveryNotification(app)
 
     private val adb = AdbBackend(app)
@@ -1190,6 +1190,14 @@ class Store private constructor(private val app: Context) {
     fun setRespectDnd(v: Boolean) {
         _respectDnd.value = v
         prefs.edit().putBoolean("respectDnd", v).apply()
+        stopAlertHeldByDnd()
+    }
+
+    /** Ends a flash that could not start now because of Do Not Disturb. A Test and the DND signal stay. */
+    private fun stopAlertHeldByDnd() {
+        if (activeAlertSource == AlertSource.NOTIFICATION && activeAlertOwner != DeviceSignals.OWNER_DND &&
+            _respectDnd.value && deviceSignals.shouldSuppressForDnd
+        ) cancelAlert()
     }
 
     fun setPriority(v: Int) {
