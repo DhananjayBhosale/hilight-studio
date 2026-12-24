@@ -5,7 +5,7 @@ network behavior changes.
 
 ## Store setup
 
-- App name: **Highlight Studio**
+- App name: **HiLight Studio for Pixel 11**
 - Package: `com.highlight.studio`
 - Category: **Tools**
 - App or game: **App**

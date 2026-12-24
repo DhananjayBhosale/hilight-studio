@@ -1,6 +1,6 @@
 <img src="docs/media/hilight-studio-logo.png" alt="HiLight Studio logo" width="112" align="right">
 
-# HiLight Studio
+# HiLight Studio for Pixel 11
 
 Control the eight-LED HiLight array on Pixel 11 Pro devices.
 
