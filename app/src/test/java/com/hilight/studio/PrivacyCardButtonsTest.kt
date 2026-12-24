@@ -3,6 +3,7 @@ package com.hilight.studio
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -49,10 +50,12 @@ class PrivacyCardButtonsTest {
                 HiLightTheme(dynamicColor = false) {
                     // a 360 dp phone less the tab's page padding
                     Box(Modifier.width(328.dp)) {
-                        PrivacyRulesSection(
-                            rules = listOf(PrivacyRule.default(PrivacyActivity.CAMERA, "com.example.camera", "Instagram")),
-                            isTesting = { false }, onAdd = {}, onToggle = {}, onEdit = {}, onTest = {}, onDelete = {},
-                        )
+                        LazyColumn {
+                            privacyRules(
+                                rules = listOf(PrivacyRule.default(PrivacyActivity.CAMERA, "com.example.camera", "Instagram")),
+                                isTesting = { false }, onAdd = {}, onToggle = {}, onEdit = {}, onTest = {}, onDelete = {},
+                            )
+                        }
                     }
                 }
             }

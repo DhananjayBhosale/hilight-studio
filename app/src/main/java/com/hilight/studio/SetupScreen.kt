@@ -18,15 +18,7 @@ import android.text.format.DateFormat
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
@@ -61,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -381,11 +371,7 @@ fun SetupScreen(store: Store) {
                 }
             }
 
-            AnimatedContent(
-                targetState = transport,
-                transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(120))) },
-                label = "transportCards",
-            ) { t ->
+            Swap(transport, clip = true) { t ->
                 Column {
                     if (t != Transport.ADB) ShizukuCard(store, shizukuState)
                     if (t != Transport.SHIZUKU) AdbCard(ctx, store)
@@ -504,47 +490,52 @@ fun SetupScreen(store: Store) {
             ToggleRow(stringResource(R.string.setup_screen_off_only), screenOffOnly) {
                 store.setScreenOffOnly(it)
             }
-            ToggleRow(
-                label = stringResource(R.string.setup_face_down_only),
-                checked = faceDownOnly,
-                // A restored setting still has to be switchable off on hardware without this sensor.
-                enabled = faceDownSensorAvailable || faceDownOnly,
-            ) { wanted ->
-                when {
-                    !wanted -> store.setFaceDownOnly(false)
-                    faceDownNoticeAccepted -> store.setFaceDownOnly(true)
-                    else -> confirmingFaceDown = true
+            Unfold(
+                open = faceDownOnly,
+                control = {
+                    ToggleRow(
+                        label = stringResource(R.string.setup_face_down_only),
+                        checked = faceDownOnly,
+                        // A restored setting still has to be switchable off on hardware without this sensor.
+                        enabled = faceDownSensorAvailable || faceDownOnly,
+                    ) { wanted ->
+                        when {
+                            !wanted -> store.setFaceDownOnly(false)
+                            faceDownNoticeAccepted -> store.setFaceDownOnly(true)
+                            else -> confirmingFaceDown = true
+                        }
+                    }
+                },
+            ) {
+                Caption(stringResource(R.string.face_down_caution))
+                if (faceDownSensorAvailable) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Caption(
+                            stringResource(R.string.face_down_status_label),
+                            Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        LivePill(
+                            text = stringResource(
+                                when (faceDownState) {
+                                    FaceDownState.INACTIVE -> R.string.face_down_state_inactive
+                                    FaceDownState.STARTING -> R.string.face_down_state_starting
+                                    FaceDownState.CHECKING -> R.string.face_down_state_checking
+                                    FaceDownState.FACE_DOWN -> R.string.face_down_state_face_down
+                                    FaceDownState.NOT_FACE_DOWN -> R.string.face_down_state_not_face_down
+                                    FaceDownState.UNAVAILABLE -> R.string.face_down_state_unavailable
+                                    FaceDownState.STALE -> R.string.face_down_state_stale
+                                    FaceDownState.START_FAILED -> R.string.face_down_state_start_failed
+                                }
+                            ),
+                            ok = faceDownState == FaceDownState.FACE_DOWN,
+                        )
+                    }
                 }
             }
-            if (faceDownOnly) Caption(stringResource(R.string.face_down_caution))
-            if (!faceDownSensorAvailable) {
-                Caption(stringResource(R.string.face_down_no_sensor))
-            } else if (faceDownOnly) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Caption(
-                        stringResource(R.string.face_down_status_label),
-                        Modifier.weight(1f).padding(end = 8.dp),
-                    )
-                    LivePill(
-                        text = stringResource(
-                            when (faceDownState) {
-                                FaceDownState.INACTIVE -> R.string.face_down_state_inactive
-                                FaceDownState.STARTING -> R.string.face_down_state_starting
-                                FaceDownState.CHECKING -> R.string.face_down_state_checking
-                                FaceDownState.FACE_DOWN -> R.string.face_down_state_face_down
-                                FaceDownState.NOT_FACE_DOWN -> R.string.face_down_state_not_face_down
-                                FaceDownState.UNAVAILABLE -> R.string.face_down_state_unavailable
-                                FaceDownState.STALE -> R.string.face_down_state_stale
-                                FaceDownState.START_FAILED -> R.string.face_down_state_start_failed
-                            }
-                        ),
-                        ok = faceDownState == FaceDownState.FACE_DOWN,
-                    )
-                }
-            }
+            if (!faceDownSensorAvailable) Caption(stringResource(R.string.face_down_no_sensor))
         }
 
         PixelCard {
@@ -554,36 +545,50 @@ fun SetupScreen(store: Store) {
                     pauseSuppression?.let { LivePill(stringResource(it.shortRes), ok = false) }
                 },
             )
-            ToggleRow(stringResource(R.string.suppression_quiet_hours), quietEnabled) {
-                store.setQuietHours(it)
-            }
-            if (quietEnabled) {
-                ToggleRow(stringResource(R.string.setup_quiet_by_day), quietByDay, onChange = store::setQuietByDay)
-                if (quietByDay) {
-                    Caption(stringResource(R.string.setup_quiet_by_day_note))
-                    val dayNames = java.text.DateFormatSymbols.getInstance().weekdays
-                    quietDays.forEachIndexed { day, window ->
-                        val calendarDay = (day + 1) % 7 + 1
-                        ToggleRow(dayNames[calendarDay], window.enabled) {
-                            store.setQuietDay(day, window.copy(enabled = it))
-                        }
-                        if (window.enabled) {
-                            QuietTimes(
-                                window.startMin, window.endMin, is24Hour,
-                                onStart = { store.setQuietDay(day, window.copy(startMin = it)) },
-                                onEnd = { store.setQuietDay(day, window.copy(endMin = it)) },
-                            )
-                        }
+            Unfold(
+                open = quietEnabled,
+                control = {
+                    ToggleRow(stringResource(R.string.suppression_quiet_hours), quietEnabled) {
+                        store.setQuietHours(it)
                     }
-                } else {
-                    QuietTimes(
-                        quietStart, quietEnd, is24Hour,
-                        onStart = { store.setQuietHours(true, startMin = it) },
-                        onEnd = { store.setQuietHours(true, endMin = it) },
-                    )
+                },
+            ) {
+                ToggleRow(stringResource(R.string.setup_quiet_by_day), quietByDay, onChange = store::setQuietByDay)
+                Swap(quietByDay, clip = true) { byDay ->
+                    if (byDay) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Caption(stringResource(R.string.setup_quiet_by_day_note))
+                        val dayNames = java.text.DateFormatSymbols.getInstance().weekdays
+                        quietDays.forEachIndexed { day, window ->
+                            val calendarDay = (day + 1) % 7 + 1
+                            Unfold(
+                                open = window.enabled,
+                                control = {
+                                    ToggleRow(dayNames[calendarDay], window.enabled) {
+                                        store.setQuietDay(day, window.copy(enabled = it))
+                                    }
+                                },
+                            ) {
+                                QuietTimes(
+                                    window.startMin, window.endMin, is24Hour,
+                                    onStart = { store.setQuietDay(day, window.copy(startMin = it)) },
+                                    onEnd = { store.setQuietDay(day, window.copy(endMin = it)) },
+                                )
+                            }
+                        }
+                    } else {
+                        QuietTimes(
+                            quietStart, quietEnd, is24Hour,
+                            onStart = { store.setQuietHours(true, startMin = it) },
+                            onEnd = { store.setQuietHours(true, endMin = it) },
+                        )
+                    }
                 }
-                ToggleRow(stringResource(R.string.setup_quiet_dim), quietDim) { store.setQuietDim(it) }
-                if (quietDim) {
+                Unfold(
+                    open = quietDim,
+                    control = {
+                        ToggleRow(stringResource(R.string.setup_quiet_dim), quietDim) { store.setQuietDim(it) }
+                    },
+                ) {
                     PixelSlider(
                         stringResource(R.string.setup_dim_to),
                         quietDimPct.toFloat(),
@@ -594,10 +599,14 @@ fun SetupScreen(store: Store) {
             }
             ToggleRow(stringResource(R.string.setup_respect_dnd), respectDnd) { store.setRespectDnd(it) }
             ToggleRow(stringResource(R.string.setup_pause_saver), saverGuard) { store.setSaverGuard(it) }
-            ToggleRow(stringResource(R.string.setup_pause_low_battery), batteryGuard) {
-                store.setBatteryGuard(it)
-            }
-            if (batteryGuard) {
+            Unfold(
+                open = batteryGuard,
+                control = {
+                    ToggleRow(stringResource(R.string.setup_pause_low_battery), batteryGuard) {
+                        store.setBatteryGuard(it)
+                    }
+                },
+            ) {
                 PixelSlider(
                     stringResource(R.string.setup_pause_below),
                     batteryMinPct.toFloat(),
@@ -891,11 +900,7 @@ private fun ShizukuCard(store: Store, state: ShizukuBackend.State) {
 
         Caption(stringResource(R.string.shizuku_reattach_note))
 
-        AnimatedContent(
-            targetState = state,
-            transitionSpec = { fadeIn(tween(160)).togetherWith(fadeOut(tween(100))) },
-            label = "shizukuState",
-        ) { s ->
+        Swap(state, clip = true) { s ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (s) {
                     ShizukuBackend.State.NOT_INSTALLED -> {
@@ -1197,7 +1202,6 @@ private fun SettingsCategory(
         if (initiallyExpanded && !neededAttention) expanded = true
         neededAttention = initiallyExpanded
     }
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron-$key")
     val state = stringResource(
         if (expanded) R.string.setup_category_expanded else R.string.setup_category_collapsed
     )
@@ -1223,19 +1227,11 @@ private fun SettingsCategory(
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 trailing?.invoke()
             }
-            Icon(
-                Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                modifier = Modifier.rotate(chevron),
-            )
+            ExpandChevron(expanded)
         }
     }
-    AnimatedVisibility(
-        visible = expanded,
-        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
-        exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
-    ) {
-        Column { content() }
+    AnimatedVisibility(visible = expanded, enter = Motion.unfold, exit = Motion.fold) {
+        Column(Modifier.leaving(!expanded)) { content() }
     }
 }
 

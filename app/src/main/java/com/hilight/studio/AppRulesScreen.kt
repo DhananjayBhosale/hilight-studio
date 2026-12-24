@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
@@ -197,6 +199,8 @@ fun AppRulesScreen(store: Store) {
     var copyingFrom by remember { mutableStateOf<AppRule?>(null) }
     var editingPrivacy by rememberSaveable(stateSaver = OpenPrivacyRuleSaver) { mutableStateOf<PrivacyRule?>(null) }
     var choosingPrivacyActivity by remember { mutableStateOf(false) }
+    /** The [ruleTestKey] or [privacyTestKey] of a rule that was just made, until the list has shown it. */
+    var madeRule by remember { mutableStateOf<String?>(null) }
     var privacyPrefilledApp by remember { mutableStateOf<InstalledApp?>(null) }
     var pickingPrivacyAppFor by remember { mutableStateOf<PrivacyActivity?>(null) }
     val learnedPackages = remember(conversations) {
@@ -245,9 +249,21 @@ fun AppRulesScreen(store: Store) {
     // out here so it survives a group scrolling out of view.
     var collapsedGroups by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val groups = remember(rules) { rules.groupBy { it.pkg }.toList() }
-    LazyColumn(Modifier.fillMaxSize()) {
+    val list = rememberLazyListState()
+    // A rule that was just made is shown, wherever in the list it landed.
+    LaunchedEffect(madeRule, rules, privacyRules) {
+        val made = madeRule ?: return@LaunchedEffect
+        // Not yet the lists with the new rule in its place; this runs again when they are.
+        if (rules != store.rules.value || privacyRules != store.privacyRules.value) return@LaunchedEffect
+        try {
+            ruleItemIndex(groups, collapsedGroups, privacyRules, made)?.let { list.showItem(it) }
+        } finally {
+            if (madeRule == made) madeRule = null
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list) {
         item(key = "rules-header", contentType = "header") {
-            PixelCard(tone = 2) {
+            PixelCard(listMotion(), tone = 2) {
                 SectionTitle(stringResource(R.string.rules_section_title))
                 if (rules.isEmpty()) {
                     Caption(stringResource(R.string.rules_intro_apps))
@@ -279,23 +295,17 @@ fun AppRulesScreen(store: Store) {
         groups.forEach { (pkg, group) ->
             val expanded = pkg !in collapsedGroups
             if (group.size > 1) item(key = "group:$pkg", contentType = "group") {
-                TextButton(
-                    onClick = {
-                        collapsedGroups = if (expanded) collapsedGroups + pkg else collapsedGroups - pkg
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.rules_group, ruleLabel(group.first()), group.size) + if (expanded) " ▴" else " ▾")
-                }
+                RuleGroupHeader(
+                    stringResource(R.string.rules_group, ruleLabel(group.first()), group.size),
+                    expanded,
+                    listMotion(),
+                ) { collapsedGroups = if (expanded) collapsedGroups + pkg else collapsedGroups - pkg }
             }
             if (expanded) group.forEachIndexed { index, rule ->
-                // Lazy keys must be unique; a duplicated id (never expected) gets a suffix.
-                var itemKey = "rule:${rule.id}"
-                var n = 1
-                while (!usedKeys.add(itemKey)) itemKey = "rule:${rule.id}#${n++}"
-                item(key = itemKey, contentType = "rule") {
+                item(key = usedKeys.addUnique("rule:${rule.id}"), contentType = "rule") {
                     val testKey = ruleTestKey(rule)
                     RuleCard(
+                        modifier = listMotion(),
                         rule = rule,
                         chat = knownConversation(rule, conversations),
                         lastMatchedMs = lastMatch[rule.id],
@@ -321,33 +331,31 @@ fun AppRulesScreen(store: Store) {
             }
         }
 
-        item(key = "privacy-rules", contentType = "privacy") {
-            PrivacyRulesSection(
-                rules = privacyRules,
-                isTesting = { previewKey == privacyTestKey(it) },
-                onAdd = {
-                    privacyPrefilledApp = null
-                    choosingPrivacyActivity = true
-                },
-                onToggle = { store.upsertPrivacyRule(it.copy(enabled = !it.enabled), replacing = it) },
-                onEdit = { editingPrivacy = it },
-                onTest = { testPrivacyRule(privacyTestKey(it), it) },
-                onDelete = { rule ->
-                    stopTest(privacyTestKey(rule))
-                    val removedAt = store.removePrivacyRule(rule)
-                    showUndo(
+        privacyRules(
+            rules = privacyRules,
+            isTesting = { previewKey == privacyTestKey(it) },
+            onAdd = {
+                privacyPrefilledApp = null
+                choosingPrivacyActivity = true
+            },
+            onToggle = { store.upsertPrivacyRule(it.copy(enabled = !it.enabled), replacing = it) },
+            onEdit = { editingPrivacy = it },
+            onTest = { testPrivacyRule(privacyTestKey(it), it) },
+            onDelete = { rule ->
+                stopTest(privacyTestKey(rule))
+                val removedAt = store.removePrivacyRule(rule)
+                showUndo(
+                    resources.getString(
+                        R.string.common_rule_deleted,
                         resources.getString(
-                            R.string.common_rule_deleted,
-                            resources.getString(
-                                if (rule.activity == PrivacyActivity.MICROPHONE) R.string.privacy_microphone_active
-                                else R.string.privacy_camera_active
-                            ),
+                            if (rule.activity == PrivacyActivity.MICROPHONE) R.string.privacy_microphone_active
+                            else R.string.privacy_camera_active
                         ),
-                    ) { store.restorePrivacyRule(rule, removedAt) }
-                },
-            )
-        }
-        item(key = "bottom-space", contentType = "space") { Spacer(Modifier.height(28.dp)) }
+                    ),
+                ) { store.restorePrivacyRule(rule, removedAt) }
+            },
+        )
+        item(key = "bottom-space", contentType = "space") { Spacer(listMotion().height(28.dp)) }
     }
 
     if (confirmExport) AlertDialog(
@@ -468,6 +476,11 @@ fun AppRulesScreen(store: Store) {
             // The rule being edited is handed over as well: changing the trigger moves it to a
             // different id, and without the old one the edit would leave a duplicate behind.
             store.upsertRule(saved, replacing = rule)
+            if (editor.isNew) {
+                // Its app's rules may be folded away; a rule just made is there to be seen.
+                collapsedGroups = collapsedGroups - saved.pkg
+                madeRule = ruleTestKey(saved)
+            }
             editing = null
             saved
         }
@@ -561,7 +574,9 @@ fun AppRulesScreen(store: Store) {
             existing = privacyRules,
             onDismiss = { editingPrivacy = null },
             onSave = {
+                val isNew = privacyRules.none { saved -> saved.id == rule.id }
                 store.upsertPrivacyRule(it, replacing = rule)
+                if (isNew) madeRule = privacyTestKey(it)
                 editingPrivacy = null
             },
             onTest = { testPrivacyRule(testKey, it) },
@@ -569,10 +584,56 @@ fun AppRulesScreen(store: Store) {
     }
 }
 
-/** Names a rule's test in [Store.previewKey]; the rule's card and its editor share it. */
-private fun ruleTestKey(rule: AppRule) = "rule:${rule.id}"
+/** Lazy keys must be unique; a duplicated id or name (never expected) gets a suffix. */
+internal fun MutableSet<String>.addUnique(key: String): String {
+    var unique = key
+    var n = 1
+    while (!add(unique)) unique = "$key#${n++}"
+    return unique
+}
 
-private fun privacyTestKey(rule: PrivacyRule) = "privacy:${rule.id}"
+/**
+ * Where the Apps list shows the rule with this [ruleTestKey] or [privacyTestKey]: its own card, or its
+ * app's header while that group is collapsed. The list starts with one header card, only an app with
+ * several rules has a header of its own, and the privacy rules follow under theirs.
+ */
+internal fun ruleItemIndex(
+    groups: List<Pair<String, List<AppRule>>>,
+    collapsed: Collection<String>,
+    privacyRules: List<PrivacyRule>,
+    key: String,
+): Int? {
+    var index = 1
+    groups.forEach { (pkg, group) ->
+        val expanded = pkg !in collapsed
+        val header = if (group.size > 1) 1 else 0
+        val position = group.indexOfFirst { ruleTestKey(it) == key }
+        if (position >= 0) return if (expanded) index + header + position else index
+        index += header + if (expanded) group.size else 0
+    }
+    val position = privacyRules.indexOfFirst { privacyTestKey(it) == key }
+    return if (position >= 0) index + 1 + position else null
+}
+
+/** An app's name over its rules; a tap folds them away. */
+@Composable
+private fun RuleGroupHeader(text: String, expanded: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val state = stringResource(
+        if (expanded) R.string.setup_category_expanded else R.string.setup_category_collapsed
+    )
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().semantics { stateDescription = state },
+    ) {
+        Text(text, Modifier.weight(1f, fill = false))
+        ExpandChevron(expanded)
+    }
+}
+
+/** Names a rule's test in [Store.previewKey]; the rule's card and its editor share it. */
+internal fun ruleTestKey(rule: AppRule) = "rule:${rule.id}"
+
+internal fun privacyTestKey(rule: PrivacyRule) = "privacy:${rule.id}"
 
 /** Why the rules that are on can't light, with the one button that fixes it. */
 @Composable
@@ -632,6 +693,7 @@ private fun RuleCard(
     onMove: ((Int) -> Unit)?,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
     val perChat = rule.isConversationRule
@@ -643,7 +705,7 @@ private fun RuleCard(
     // A per-chat rule is inset and a shade darker than the cards around it, so it reads as hanging
     // off the app above rather than as another app of its own.
     PixelCard(
-        modifier = if (perChat) Modifier.padding(start = 14.dp) else Modifier,
+        modifier = if (perChat) modifier.padding(start = 14.dp) else modifier,
         tone = if (perChat) 0 else 1,
     ) {
         Row(
@@ -750,15 +812,12 @@ private fun RuleCard(
             active = rule.enabled,
             heightDp = 34,
         )
-        val testLabel = stringResource(if (testing) R.string.common_stop else R.string.common_test)
         if (onMove == null) {
             ButtonGroup { buttonModifier ->
                 FilledTonalButton(onClick = onEdit, modifier = buttonModifier) {
                     ButtonLabel(stringResource(R.string.common_edit))
                 }
-                FilledTonalButton(onClick = onTest, modifier = buttonModifier) {
-                    ButtonLabel(testLabel)
-                }
+                TestButton(testing, onTest, buttonModifier)
                 TextButton(onClick = onDelete, modifier = buttonModifier) {
                     ButtonLabel(stringResource(R.string.common_delete))
                 }
@@ -776,7 +835,7 @@ private fun RuleCard(
                     FilledTonalButton(onClick = onEdit, contentPadding = tight) {
                         ButtonLabel(stringResource(R.string.common_edit))
                     }
-                    FilledTonalButton(onClick = onTest, contentPadding = tight) { ButtonLabel(testLabel) }
+                    TestButton(testing, onTest, contentPadding = tight)
                     TextButton(onClick = onDelete, contentPadding = tight) {
                         ButtonLabel(stringResource(R.string.common_delete))
                     }
@@ -947,9 +1006,7 @@ internal fun RuleEditorForm(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             content = content,
         )
-        FilledTonalButton(onClick = onTest, modifier = Modifier.fillMaxWidth()) {
-            ButtonLabel(stringResource(if (testing) R.string.common_stop else R.string.rules_test_on_leds))
-        }
+        TestButton(testing, onTest, Modifier.fillMaxWidth(), stringResource(R.string.rules_test_on_leds))
     }
 }
 
@@ -1081,31 +1138,45 @@ internal fun RuleEditorDialog(
                         ButtonLabel(stringResource(R.string.rules_use_saved_look))
                     }
                 }
-                PatternCarousel(
-                    selected = r.pattern,
-                    options = Pattern.entries.filter { it != Pattern.OFF && it != Pattern.CUSTOM },
-                    onSelect = { r = r.copy(pattern = it) },
-                )
-
-                val colourChoice = r.pattern != Pattern.CUSTOM && r.pattern.usesColor
-                if (colourChoice && r.trigger == Trigger.NOTIFICATION) {
-                    ToggleRow(stringResource(R.string.rules_app_color), r.useAppColor) {
-                        r = r.copy(useAppColor = it, randomColor = if (it) false else r.randomColor)
-                    }
-                    if (r.useAppColor) Caption(stringResource(R.string.rules_app_color_hint))
-                }
-                if (colourChoice) {
-                    ToggleRow(
-                        stringResource(R.string.rules_random_colour_each_time), r.randomColor,
-                    ) { r = r.copy(randomColor = it, useAppColor = if (it) false else r.useAppColor) }
-                }
-                if (colourChoice && !r.randomColor) {
-                    ColorPicker(r.color, { r = r.copy(color = it, useAppColor = false) })
-                    if (r.pattern == Pattern.GRADIENT) {
-                        Caption(stringResource(R.string.rules_gradient_second_colour))
-                        ColorPicker(r.effectiveLook().secondColor, {
-                            r = r.withLook(r.effectiveLook().copy(secondColor = it))
-                        })
+                Unfold(
+                    open = r.pattern != Pattern.CUSTOM && r.pattern.usesColor,
+                    gap = 14.dp,
+                    control = {
+                        PatternCarousel(
+                            selected = r.pattern,
+                            options = Pattern.entries.filter { it != Pattern.OFF && it != Pattern.CUSTOM },
+                            onSelect = { r = r.copy(pattern = it) },
+                        )
+                    },
+                ) {
+                    if (r.trigger == Trigger.NOTIFICATION) Unfold(
+                        open = r.useAppColor,
+                        gap = 14.dp,
+                        control = {
+                            ToggleRow(stringResource(R.string.rules_app_color), r.useAppColor) {
+                                r = r.copy(useAppColor = it, randomColor = if (it) false else r.randomColor)
+                            }
+                        },
+                    ) { Caption(stringResource(R.string.rules_app_color_hint)) }
+                    Unfold(
+                        open = !r.randomColor,
+                        gap = 14.dp,
+                        control = {
+                            ToggleRow(
+                                stringResource(R.string.rules_random_colour_each_time), r.randomColor,
+                            ) { r = r.copy(randomColor = it, useAppColor = if (it) false else r.useAppColor) }
+                        },
+                    ) {
+                        Unfold(
+                            open = r.pattern == Pattern.GRADIENT,
+                            gap = 14.dp,
+                            control = { ColorPicker(r.color, { r = r.copy(color = it, useAppColor = false) }) },
+                        ) {
+                            Caption(stringResource(R.string.rules_gradient_second_colour))
+                            ColorPicker(r.effectiveLook().secondColor, {
+                                r = r.withLook(r.effectiveLook().copy(secondColor = it))
+                            })
+                        }
                     }
                 }
                 if (r.pattern == Pattern.CUSTOM) {
@@ -1191,57 +1262,68 @@ internal fun RuleEditorDialog(
                     ) {
                         r = r.copy(onlyWhenScreenOff = it)
                     }
-                    ToggleRow(
-                        label = stringResource(R.string.rules_only_face_down),
-                        checked = r.onlyWhenFaceDown,
-                        // Keep a restored/copied rule switchable off if this phone lacks the sensor.
-                        enabled = faceDownSensorAvailable || r.onlyWhenFaceDown,
-                    ) { wanted ->
-                        when {
-                            !wanted -> r = r.copy(onlyWhenFaceDown = false)
-                            faceDownNoticeAccepted -> r = r.copy(onlyWhenFaceDown = true)
-                            else -> confirmingFaceDown = true
+                    Unfold(
+                        open = r.onlyWhenFaceDown,
+                        gap = 14.dp,
+                        control = {
+                            ToggleRow(
+                                label = stringResource(R.string.rules_only_face_down),
+                                checked = r.onlyWhenFaceDown,
+                                // Keep a restored/copied rule switchable off if this phone lacks the sensor.
+                                enabled = faceDownSensorAvailable || r.onlyWhenFaceDown,
+                            ) { wanted ->
+                                when {
+                                    !wanted -> r = r.copy(onlyWhenFaceDown = false)
+                                    faceDownNoticeAccepted -> r = r.copy(onlyWhenFaceDown = true)
+                                    else -> confirmingFaceDown = true
+                                }
+                            }
+                        },
+                    ) {
+                        Caption(stringResource(R.string.face_down_caution))
+                        if (faceDownSensorAvailable && !isNew) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Caption(
+                                    stringResource(R.string.face_down_status_label),
+                                    Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                LivePill(
+                                    text = stringResource(
+                                        when (faceDownState) {
+                                            FaceDownState.INACTIVE -> R.string.face_down_state_inactive
+                                            FaceDownState.STARTING -> R.string.face_down_state_starting
+                                            FaceDownState.CHECKING -> R.string.face_down_state_checking
+                                            FaceDownState.FACE_DOWN -> R.string.face_down_state_face_down
+                                            FaceDownState.NOT_FACE_DOWN ->
+                                                R.string.face_down_state_not_face_down
+                                            FaceDownState.UNAVAILABLE ->
+                                                R.string.face_down_state_unavailable
+                                            FaceDownState.STALE -> R.string.face_down_state_stale
+                                            FaceDownState.START_FAILED ->
+                                                R.string.face_down_state_start_failed
+                                        }
+                                    ),
+                                    ok = faceDownState == FaceDownState.FACE_DOWN,
+                                )
+                            }
                         }
                     }
-                    if (r.onlyWhenFaceDown) Caption(stringResource(R.string.face_down_caution))
-                    if (!faceDownSensorAvailable) {
-                        Caption(stringResource(R.string.face_down_no_sensor))
-                    } else if (r.onlyWhenFaceDown && !isNew) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Caption(
-                                stringResource(R.string.face_down_status_label),
-                                Modifier.weight(1f).padding(end = 8.dp),
-                            )
-                            LivePill(
-                                text = stringResource(
-                                    when (faceDownState) {
-                                        FaceDownState.INACTIVE -> R.string.face_down_state_inactive
-                                        FaceDownState.STARTING -> R.string.face_down_state_starting
-                                        FaceDownState.CHECKING -> R.string.face_down_state_checking
-                                        FaceDownState.FACE_DOWN -> R.string.face_down_state_face_down
-                                        FaceDownState.NOT_FACE_DOWN ->
-                                            R.string.face_down_state_not_face_down
-                                        FaceDownState.UNAVAILABLE ->
-                                            R.string.face_down_state_unavailable
-                                        FaceDownState.STALE -> R.string.face_down_state_stale
-                                        FaceDownState.START_FAILED ->
-                                            R.string.face_down_state_start_failed
-                                    }
-                                ),
-                                ok = faceDownState == FaceDownState.FACE_DOWN,
-                            )
-                        }
-                    }
+                    if (!faceDownSensorAvailable) Caption(stringResource(R.string.face_down_no_sensor))
                     ToggleRow(stringResource(R.string.rules_ignore_silent), r.ignoreSilent) {
                         r = r.copy(ignoreSilent = it)
                     }
-                    ToggleRow(stringResource(R.string.rules_repeat_pending), r.repeatWhilePending) {
-                        r = r.copy(repeatWhilePending = it)
-                    }
-                    if (r.repeatWhilePending) {
+                    Unfold(
+                        open = r.repeatWhilePending,
+                        gap = 14.dp,
+                        control = {
+                            ToggleRow(stringResource(R.string.rules_repeat_pending), r.repeatWhilePending) {
+                                r = r.copy(repeatWhilePending = it)
+                            }
+                        },
+                    ) {
                         Caption(stringResource(R.string.rules_repeat_pending_hint))
                         Caption(stringResource(R.string.rules_repeat_sleep_hint))
                         SegmentedSelector(

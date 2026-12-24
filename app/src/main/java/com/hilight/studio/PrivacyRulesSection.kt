@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -38,8 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-@Composable
-fun PrivacyRulesSection(
+/** The microphone and camera rules: a header card, then one lazy item for each rule. */
+fun LazyListScope.privacyRules(
     rules: List<PrivacyRule>,
     /** Whether this rule's own test is playing, so its button says Stop. */
     isTesting: (PrivacyRule) -> Boolean,
@@ -49,78 +50,101 @@ fun PrivacyRulesSection(
     onTest: (PrivacyRule) -> Unit,
     onDelete: (PrivacyRule) -> Unit,
 ) {
-    PixelCard(tone = 2) {
-        SectionTitle(stringResource(R.string.privacy_section_title))
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            ButtonLabel(stringResource(R.string.privacy_add), maxLines = 3)
+    item(key = "privacy-header", contentType = "header") {
+        PixelCard(listMotion(), tone = 2) {
+            SectionTitle(stringResource(R.string.privacy_section_title))
+            Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                ButtonLabel(stringResource(R.string.privacy_add), maxLines = 3)
+            }
         }
     }
-
+    val usedKeys = HashSet<String>()
     rules.forEach { rule ->
-        PixelCard {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (rule.pattern.usesColor) {
-                        Box(Modifier.size(14.dp).background(Color(rule.color), CircleShape))
-                    }
-                    Column {
-                        Text(
-                            if (rule.activity == PrivacyActivity.MICROPHONE)
-                                stringResource(R.string.privacy_microphone_active)
-                            else stringResource(R.string.privacy_camera_active),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Caption(
-                            if (rule.isCatchAll) stringResource(R.string.rules_any_app)
-                            else rule.appLabel.ifBlank { rule.pkg }
-                        )
-                        Caption(
-                            stringResource(
-                                R.string.privacy_card_summary,
-                                formatDuration(rule.lightMs),
-                                formatDuration(rule.cooldownMs),
-                            )
-                        )
-                    }
-                }
-                val switchName = stringResource(
-                    R.string.common_rule_switch,
-                    if (rule.activity == PrivacyActivity.MICROPHONE)
-                        stringResource(R.string.privacy_microphone_active)
-                    else stringResource(R.string.privacy_camera_active),
-                )
-                Switch(
-                    checked = rule.enabled,
-                    onCheckedChange = { onToggle(rule) },
-                    modifier = Modifier.semantics { contentDescription = switchName },
-                )
-            }
-            LedStrip(
-                rule.pattern,
-                rule.effectiveLook(),
-                active = rule.enabled,
-                heightDp = 34,
+        item(key = usedKeys.addUnique("privacy:${rule.id}"), contentType = "privacy") {
+            PrivacyRuleCard(
+                rule = rule,
+                testing = isTesting(rule),
+                onToggle = { onToggle(rule) },
+                onEdit = { onEdit(rule) },
+                onTest = { onTest(rule) },
+                onDelete = { onDelete(rule) },
+                modifier = listMotion(),
             )
-            ButtonGroup { buttonModifier ->
-                FilledTonalButton(onClick = { onEdit(rule) }, modifier = buttonModifier) {
-                    ButtonLabel(stringResource(R.string.common_edit))
+        }
+    }
+}
+
+@Composable
+private fun PrivacyRuleCard(
+    rule: PrivacyRule,
+    testing: Boolean,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onTest: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier,
+) {
+    PixelCard(modifier) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (rule.pattern.usesColor) {
+                    Box(Modifier.size(14.dp).background(Color(rule.color), CircleShape))
                 }
-                FilledTonalButton(onClick = { onTest(rule) }, modifier = buttonModifier) {
-                    ButtonLabel(stringResource(if (isTesting(rule)) R.string.common_stop else R.string.common_test))
+                Column {
+                    Text(
+                        if (rule.activity == PrivacyActivity.MICROPHONE)
+                            stringResource(R.string.privacy_microphone_active)
+                        else stringResource(R.string.privacy_camera_active),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Caption(
+                        if (rule.isCatchAll) stringResource(R.string.rules_any_app)
+                        else rule.appLabel.ifBlank { rule.pkg }
+                    )
+                    Caption(
+                        stringResource(
+                            R.string.privacy_card_summary,
+                            formatDuration(rule.lightMs),
+                            formatDuration(rule.cooldownMs),
+                        )
+                    )
                 }
-                TextButton(onClick = { onDelete(rule) }, modifier = buttonModifier) {
-                    ButtonLabel(stringResource(R.string.common_delete))
-                }
+            }
+            val switchName = stringResource(
+                R.string.common_rule_switch,
+                if (rule.activity == PrivacyActivity.MICROPHONE)
+                    stringResource(R.string.privacy_microphone_active)
+                else stringResource(R.string.privacy_camera_active),
+            )
+            Switch(
+                checked = rule.enabled,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.semantics { contentDescription = switchName },
+            )
+        }
+        LedStrip(
+            rule.pattern,
+            rule.effectiveLook(),
+            active = rule.enabled,
+            heightDp = 34,
+        )
+        ButtonGroup { buttonModifier ->
+            FilledTonalButton(onClick = onEdit, modifier = buttonModifier) {
+                ButtonLabel(stringResource(R.string.common_edit))
+            }
+            TestButton(testing, onTest, buttonModifier)
+            TextButton(onClick = onDelete, modifier = buttonModifier) {
+                ButtonLabel(stringResource(R.string.common_delete))
             }
         }
     }
@@ -236,24 +260,35 @@ fun PrivacyRuleEditorDialog(
                 )
                 Caption(stringResource(R.string.privacy_observation_note))
 
-                PatternCarousel(
-                    selected = edited.pattern,
-                    options = PrivacyRule.selectablePatterns,
-                    onSelect = { edited = edited.copy(pattern = it) },
-                )
-                if (edited.pattern == Pattern.GRADIENT) {
-                    ColorPicker(
-                        edited.color,
-                        { edited = edited.copy(color = it) },
-                        stringResource(R.string.style_gradient_start),
-                    )
-                    ColorPicker(
-                        edited.secondColor,
-                        { edited = edited.copy(secondColor = it) },
-                        stringResource(R.string.style_gradient_end),
-                    )
-                } else if (edited.pattern.usesColor) {
-                    ColorPicker(edited.color, { edited = edited.copy(color = it) })
+                Unfold(
+                    open = edited.pattern.usesColor,
+                    gap = 14.dp,
+                    control = {
+                        PatternCarousel(
+                            selected = edited.pattern,
+                            options = PrivacyRule.selectablePatterns,
+                            onSelect = { edited = edited.copy(pattern = it) },
+                        )
+                    },
+                ) {
+                    val gradient = edited.pattern == Pattern.GRADIENT
+                    Unfold(
+                        open = gradient,
+                        gap = 14.dp,
+                        control = {
+                            ColorPicker(
+                                edited.color,
+                                { edited = edited.copy(color = it) },
+                                stringResource(if (gradient) R.string.style_gradient_start else R.string.widget_colour),
+                            )
+                        },
+                    ) {
+                        ColorPicker(
+                            edited.secondColor,
+                            { edited = edited.copy(secondColor = it) },
+                            stringResource(R.string.style_gradient_end),
+                        )
+                    }
                 }
 
                 GatedDurationSlider(

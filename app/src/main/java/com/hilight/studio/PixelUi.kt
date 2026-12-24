@@ -2,14 +2,13 @@ package com.hilight.studio
 
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.repeatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.background
@@ -43,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -62,27 +62,41 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -94,6 +108,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
@@ -104,12 +119,8 @@ import androidx.compose.ui.unit.dp
 /** Pixel's system surfaces squash slightly when touched, on a spring rather than a curve. */
 @Composable
 private fun Modifier.pressSquash(pressed: Boolean, min: Float = 0.965f): Modifier {
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) min else 1f,
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
-        label = "press",
-    )
-    return this.scale(scale)
+    val scale = animateFloatAsState(if (pressed) min else 1f, Motion.touch, label = "press")
+    return scaledBy(scale)
 }
 
 @Composable
@@ -189,7 +200,7 @@ fun CaptionAction(
     textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: () -> Unit,
 ) {
-    val action: @Composable () -> Unit = { SmallButton(button, tonal, onClick) }
+    val action: @Composable () -> Unit = { SmallButton(button, tonal, onClick = onClick) }
     if (largeFont()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Caption(text, color = textColor)
@@ -209,13 +220,13 @@ fun CaptionAction(
 
 /** A button that shares a row with other content without making the row taller. */
 @Composable
-fun SmallButton(text: String, tonal: Boolean = true, onClick: () -> Unit) {
+fun SmallButton(text: String, tonal: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     // Drawn 32 dp high without the usual 48 dp layout box; Compose still extends the touch area of a
     // small clickable to 48 dp.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Button(
             onClick = onClick,
-            modifier = Modifier.heightIn(min = 32.dp),
+            modifier = modifier.heightIn(min = 32.dp),
             colors = if (tonal) ButtonDefaults.filledTonalButtonColors()
             else ButtonDefaults.buttonColors(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
@@ -235,11 +246,13 @@ fun LivePill(
     val bg by animateColorAsState(
         if (ok) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.errorContainer,
+        tween(Motion.COLOUR_MS),
         label = "pillBg",
     )
     val fg by animateColorAsState(
         if (ok) MaterialTheme.colorScheme.onSecondaryContainer
         else MaterialTheme.colorScheme.onErrorContainer,
+        tween(Motion.COLOUR_MS),
         label = "pillFg",
     )
     Row(
@@ -256,7 +269,10 @@ fun LivePill(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         BreathingDot(fg, animate = ok, key = text)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = fg)
+        // The pill takes the width of its new state instead of jumping to it.
+        SwapText(text) {
+            Text(it, style = MaterialTheme.typography.labelLarge, color = fg)
+        }
     }
 }
 
@@ -293,7 +309,8 @@ private const val DOT_HALF_BREATHS = 5
  * Quick-Settings style tile: big rounded square, icon over label, springy.
  *
  * [playing] pulses the tile softly while its effect runs. A greyed tile does nothing on its own, but
- * when [blockedReason] is set a tap calls [onBlocked], so the caller can say why.
+ * when [blockedReason] is set a tap calls [onBlocked], so the caller can say why, and the tile shakes
+ * its head under the finger.
  */
 @Composable
 fun PixelTile(
@@ -325,8 +342,11 @@ fun PixelTile(
     } else {
         null
     }
+    val scope = rememberCoroutineScope()
+    val shake = remember { Animatable(0f) }
     Column(
         modifier
+            .graphicsLayer { translationX = shake.value.dp.toPx() }
             .pressSquash(pressed, min = 0.94f)
             // clip first: an unclipped ripple paints a rectangle outside the tile's rounded shape
             .clip(MaterialTheme.shapes.medium)
@@ -344,6 +364,11 @@ fun PixelTile(
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onClick()
                 } else {
+                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                    scope.launch {
+                        shake.snapTo(0f)
+                        shake.animateTo(0f, SHAKE)
+                    }
                     onBlocked()
                 }
             }
@@ -367,6 +392,89 @@ fun PixelTile(
         )
     }
 }
+
+/** A short, soft "no", in dp. */
+private val SHAKE = keyframes {
+    durationMillis = 280
+    -4f at 50
+    4f at 120
+    -2f at 180
+    1f at 230
+}
+
+/** The Test that is playing now, for the button that stops it; null when none is. */
+val LocalPreviewRun = compositionLocalOf<PreviewRun?> { null }
+
+/** Starts a rule's own test. While that test plays the button says Stop and shows [testTimeLeft]. */
+@Composable
+fun TestButton(
+    testing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.common_test),
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+) {
+    // The 48 dp the button takes in a row stays outside, so the fill covers exactly what is drawn.
+    Box(modifier.minimumInteractiveComponentSize(), propagateMinConstraints = true) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            FilledTonalButton(
+                onClick = onClick,
+                modifier = Modifier.testTimeLeft(testing),
+                contentPadding = contentPadding,
+            ) { ButtonLabel(if (testing) stringResource(R.string.common_stop) else label) }
+        }
+    }
+}
+
+/**
+ * On a button that stops the test it started: a fill that drains towards the start edge with the
+ * time that test has left. Only for a tonal button drawn at its own size.
+ */
+@Composable
+fun Modifier.testTimeLeft(testing: Boolean): Modifier {
+    val left = rememberTimeLeft(LocalPreviewRun.current.takeIf { testing })
+    val fill = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.16f)
+    return clip(ButtonDefaults.filledTonalShape).drawWithContent {
+        drawContent()
+        val width = size.width * left.floatValue
+        if (width > 0f) {
+            val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+            drawRect(fill, Offset(start, 0f), Size(width, size.height))
+        }
+    }
+}
+
+/**
+ * How much of [run] is left, from 1 to 0; 0 without one, and with animations removed.
+ *
+ * It follows the clock the test itself ends by, not an animation, and moves in small steps, so a
+ * minute-long test redraws the button a few times a second and never holds a frame callback.
+ */
+@Composable
+private fun rememberTimeLeft(run: PreviewRun?): FloatState {
+    val left = remember { mutableFloatStateOf(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(run, lifecycleOwner) {
+        left.floatValue = 0f
+        if (run == null) return@LaunchedEffect
+        // Only while the screen is started, like the countdown on Live. Coming back reads the clock and
+        // the animator scale again.
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val still = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
+            do {
+                left.floatValue = if (still) 0f else run.left(SystemClock.elapsedRealtime())
+                delay((run.durationMs / TIME_LEFT_STEPS).coerceAtLeast(TIME_LEFT_MIN_STEP_MS))
+            } while (left.floatValue > 0f)
+        }
+    }
+    return left
+}
+
+/** Steps of about a pixel on a phone-wide button's third. */
+private const val TIME_LEFT_STEPS = 250
+
+/** No faster than the LED previews beside it. */
+private const val TIME_LEFT_MIN_STEP_MS = 33L
 
 /** Font scale above which side-by-side controls stop fitting their words (U-05, font 2.0). */
 private const val LARGE_FONT_SCALE = 1.3f

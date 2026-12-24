@@ -132,6 +132,7 @@ private fun App(store: Store, setupRequests: Int) {
     val tab = Tab.entries[tabIndex.coerceIn(0, Tab.entries.lastIndex)]
     val status by store.status.collectAsStateWithLifecycle()
     val active by store.activeTransport.collectAsStateWithLifecycle()
+    val previewRun by store.previewRun.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val snackbar = remember { SnackbarHostState() }
@@ -209,7 +210,7 @@ private fun App(store: Store, setupRequests: Int) {
             }
         },
     ) { pad ->
-        CompositionLocalProvider(LocalSnackbar provides snackbar) {
+        CompositionLocalProvider(LocalSnackbar provides snackbar, LocalPreviewRun provides previewRun) {
             // AnimatedContent disposes the tab it leaves. Keep each tab's saved UI state (Setup's
             // open sections, scroll position) so coming back finds it as it was (#73).
             val tabStates = rememberSaveableStateHolder()

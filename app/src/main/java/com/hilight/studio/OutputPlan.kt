@@ -51,6 +51,13 @@ internal fun stampAlertDeadline(alert: JSONObject, nowElapsed: Long, durationMs:
     return until
 }
 
+/** A preview that is playing: when it started, on the elapsed-realtime clock, and how long it plays. */
+data class PreviewRun(val startedAt: Long, val durationMs: Long) {
+    /** How much of it is left at [now], from 1 to 0. */
+    fun left(now: Long): Float =
+        if (durationMs <= 0L) 0f else (1f - (now - startedAt).toFloat() / durationMs).coerceIn(0f, 1f)
+}
+
 /** Everything one send decides from, sampled when the send starts. */
 internal data class OutputInputs(
     val master: Boolean,

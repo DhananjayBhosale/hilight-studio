@@ -1767,6 +1767,7 @@ class Store private constructor(private val app: Context) {
         alertIsPreview = preview != null
         _previewLook.value = preview
         _previewKey.value = previewKey
+        _previewRun.value = preview?.let { PreviewRun(activeAlertUntilElapsed - durationMs, durationMs.toLong()) }
         // A preview is a deliberate "show me this now", so it lights the array even with the master
         // switch off, which is what the Test buttons have always done. Notification alerts get here
         // only once fireAlert has confirmed the switch is on.
@@ -1792,6 +1793,7 @@ class Store private constructor(private val app: Context) {
         alertIsPreview = false
         _previewLook.value = null
         _previewKey.value = null
+        _previewRun.value = null
         pushCurrent(arm = false)       // handing the layer back must not extend the ambient window
     }
 
@@ -1838,6 +1840,10 @@ class Store private constructor(private val app: Context) {
     /** What started the running preview, so the button that did can stop it; null for none. */
     private val _previewKey = MutableStateFlow<String?>(null)
     val previewKey: StateFlow<String?> = _previewKey.asStateFlow()
+
+    /** When the running preview started and how long it plays; null for none. */
+    private val _previewRun = MutableStateFlow<PreviewRun?>(null)
+    val previewRun: StateFlow<PreviewRun?> = _previewRun.asStateFlow()
 
     fun previewLook(look: Ambient, durationMs: Int = 4000, key: String? = null) {
         holdAlert(

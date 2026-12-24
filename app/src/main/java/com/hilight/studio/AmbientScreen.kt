@@ -1,14 +1,8 @@
 package com.hilight.studio
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,14 +13,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -53,8 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -83,12 +77,16 @@ fun AmbientScreen(store: Store) {
             trailing = { Caption(stringResource(R.string.style_auto_off, formatDuration(autoOffMs))) },
         )
         LedStrip(ambient.pattern, ambient, active = enabled, heightDp = 46)
-        PatternCarousel(
-            selected = ambient.pattern,
-            options = Pattern.entries,
-            onSelect = { store.setAmbient(ambient.copy(pattern = it)) },
-        )
-        if (!enabled) {
+        Unfold(
+            open = !enabled,
+            control = {
+                PatternCarousel(
+                    selected = ambient.pattern,
+                    options = Pattern.entries,
+                    onSelect = { store.setAmbient(ambient.copy(pattern = it)) },
+                )
+            },
+        ) {
             CaptionAction(
                 text = stringResource(R.string.style_control_off_warning),
                 button = stringResource(R.string.style_turn_on),
@@ -99,11 +97,7 @@ fun AmbientScreen(store: Store) {
     }
 
     // options morph rather than jump when the pattern changes
-    AnimatedContent(
-        targetState = ambient.pattern,
-        transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(120))) },
-        label = "patternOptions",
-    ) { pattern ->
+    Swap(ambient.pattern, clip = true) { pattern ->
         Column {
             when (pattern) {
                 Pattern.RANDOM -> PixelCard {
@@ -171,13 +165,20 @@ fun AmbientScreen(store: Store) {
                     )
                     // The renderer rotates only above 50 ms, so 50 itself is off (N-22).
                     val rotating = ambient.rotateMs > Renderer.ROTATE_MIN_MS
-                    ToggleRow(stringResource(R.string.style_rotate_colours), rotating) {
-                        store.setAmbient(ambient.copy(rotateMs = if (it) Renderer.ROTATE_DEFAULT_MS else 0))
-                    }
-                    if (rotating) {
+                    Unfold(
+                        open = rotating,
+                        control = {
+                            ToggleRow(stringResource(R.string.style_rotate_colours), rotating) {
+                                store.setAmbient(ambient.copy(rotateMs = if (it) Renderer.ROTATE_DEFAULT_MS else 0))
+                            }
+                        },
+                    ) {
+                        // Switching off sets 0; the slider folds away with the time it had.
+                        var stepMs by remember { mutableIntStateOf(ambient.rotateMs) }
+                        if (rotating) stepMs = ambient.rotateMs
                         PixelSlider(
                             stringResource(R.string.style_time_per_step),
-                            ambient.rotateMs.toFloat(),
+                            stepMs.toFloat(),
                             100f..2000f,
                             { store.setAmbient(ambient.copy(rotateMs = Renderer.rotateMsFromSlider(it))) },
                         ) { stringResource(R.string.duration_seconds_fraction, "%.1f".format(it / 1000f)) }
@@ -297,70 +298,99 @@ private fun PresetsCard(store: Store) {
     var importing by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable(stateSaver = BoundedTextSaver) { mutableStateOf("") }
     var importText by rememberSaveable(stateSaver = BoundedTextSaver) { mutableStateOf("") }
+    val chips = rememberLazyListState()
+    // A look that was just saved is shown, wherever in the row it landed.
+    var savedName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(savedName, presets) {
+        val saved = savedName ?: return@LaunchedEffect
+        // Not yet the list with the saved look in its place; this runs again when it is.
+        if (presets != store.presets.value) return@LaunchedEffect
+        try {
+            chips.showItem(presets.indexOfLast { it.name == saved })
+        } finally {
+            if (savedName == saved) savedName = null
+        }
+    }
 
     PixelCard {
         SectionTitle(
             stringResource(R.string.style_presets),
-            trailing = { Caption(stringResource(R.string.style_presets_saved, presets.size)) },
+            trailing = {
+                CountCaption(presets.size) { stringResource(R.string.style_presets_saved, it) }
+            },
         )
-        if (presets.isEmpty()) {
-            Caption(stringResource(R.string.style_presets_empty))
-        } else {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        Swap(presets.isEmpty(), clip = true) { none ->
+            if (none) Caption(stringResource(R.string.style_presets_empty), Modifier.fillMaxWidth())
+            else LazyRow(
+                state = chips,
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val usedKeys = HashSet<String>()
                 presets.forEach { preset ->
-                    // Apply and delete are separate 48 dp targets, and delete has a name and an
-                    // Undo, so a near miss on the chip no longer loses a saved look (C-13).
-                    val deleteLabel = stringResource(R.string.style_preset_delete, preset.name)
-                    val deletedMessage = stringResource(R.string.style_preset_deleted, preset.name)
-                    val appliedMessage = stringResource(R.string.style_preset_applied, preset.name)
-                    val inUse = preset.ambient == ambient
-                    Row(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(
-                                if (inUse) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainerHighest
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .heightIn(min = 48.dp)
-                                .selectable(selected = inUse, role = Role.RadioButton) {
-                                    val before = store.ambient.value
-                                    store.applyPreset(preset)
-                                    // Tapping the preset in use only lights it again, and must not
-                                    // replace the way back to the look before it.
-                                    if (before != preset.ambient) {
-                                        showUndo(appliedMessage) { store.setAmbient(before) }
-                                    }
-                                }
-                                .padding(start = 16.dp, end = 4.dp),
-                            contentAlignment = Alignment.Center,
+                    item(key = usedKeys.addUnique(preset.name)) {
+                        // Apply and delete are separate 48 dp targets, and delete has a name and an
+                        // Undo, so a near miss on the chip no longer loses a saved look (C-13).
+                        val deleteLabel = stringResource(R.string.style_preset_delete, preset.name)
+                        val deletedMessage = stringResource(R.string.style_preset_deleted, preset.name)
+                        val appliedMessage = stringResource(R.string.style_preset_applied, preset.name)
+                        val inUse = preset.ambient == ambient
+                        val bg = animateColorAsState(
+                            if (inUse) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            tween(Motion.COLOUR_MS),
+                            label = "presetBg",
+                        )
+                        val fg = animateColorAsState(
+                            if (inUse) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface,
+                            tween(Motion.COLOUR_MS),
+                            label = "presetFg",
+                        )
+                        val icon = animateColorAsState(
+                            if (inUse) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tween(Motion.COLOUR_MS),
+                            label = "presetIcon",
+                        )
+                        Row(
+                            listMotion().clip(CircleShape).drawBehind { drawRect(bg.value) },
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                preset.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (inUse) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = {
-                            val index = store.deletePreset(preset)
-                            showUndo(deletedMessage) {
-                                store.restorePreset(preset, index)
+                            Box(
+                                Modifier
+                                    .heightIn(min = 48.dp)
+                                    .selectable(selected = inUse, role = Role.RadioButton) {
+                                        val before = store.ambient.value
+                                        store.applyPreset(preset)
+                                        // Tapping the preset in use only lights it again, and must not
+                                        // replace the way back to the look before it.
+                                        if (before != preset.ambient) {
+                                            showUndo(appliedMessage) { store.setAmbient(before) }
+                                        }
+                                    }
+                                    .padding(start = 16.dp, end = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(
+                                    preset.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = { fg.value },
+                                )
                             }
-                        }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = deleteLabel,
-                                tint = if (inUse) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            IconButton(onClick = {
+                                val index = store.deletePreset(preset)
+                                showUndo(deletedMessage) {
+                                    store.restorePreset(preset, index)
+                                }
+                            }) {
+                                Icon(
+                                    rememberVectorPainter(Icons.Rounded.Close),
+                                    tint = { icon.value },
+                                    contentDescription = deleteLabel,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -403,7 +433,9 @@ private fun PresetsCard(store: Store) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    store.savePreset(name.trim().ifEmpty { fallbackName })
+                    val chosen = name.trim().ifEmpty { fallbackName }
+                    store.savePreset(chosen)
+                    savedName = chosen
                     naming = false
                 }) {
                     ButtonLabel(
@@ -502,35 +534,37 @@ fun PatternCarousel(
     ) {
         items(options, key = { it.key }) { p ->
             val isSelected = p == selected
-            val bg by animateColorAsState(
+            val bg = animateColorAsState(
                 if (isSelected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceContainerHighest,
+                tween(Motion.COLOUR_MS),
                 label = "chipBg",
             )
-            val fg by animateColorAsState(
+            val fg = animateColorAsState(
                 if (isSelected) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
+                tween(Motion.COLOUR_MS),
                 label = "chipFg",
             )
-            val scale by animateFloatAsState(
-                if (isSelected) 1.04f else 1f,
-                spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium),
-                label = "chipScale",
-            )
+            val scale = animateFloatAsState(if (isSelected) 1.04f else 1f, Motion.touch, label = "chipScale")
             // A 48 dp radio target; the chip keeps its look (C-19).
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
-                    .scale(scale)
+                    .scaledBy(scale)
                     .clip(CircleShape)
-                    .background(bg)
+                    .drawBehind { drawRect(bg.value) }
                     .selectable(selected = isSelected, role = Role.RadioButton) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSelect(p)
                     }
                     .padding(horizontal = 18.dp, vertical = 11.dp),
             ) {
-                Text(stringResource(p.labelRes), style = MaterialTheme.typography.labelLarge, color = fg)
+                BasicText(
+                    stringResource(p.labelRes),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = { fg.value },
+                )
             }
         }
     }
@@ -545,11 +579,7 @@ private fun LedSwatch(
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val scale by animateFloatAsState(
-        if (selected) 1.1f else 1f,
-        spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium),
-        label = "ledSwatch",
-    )
+    val scale = animateFloatAsState(if (selected) 1.1f else 1f, Motion.touch, label = "ledSwatch")
     // A 48 dp radio target named "LED 3", around the visible circle (C-19).
     Box(
         modifier
@@ -564,7 +594,7 @@ private fun LedSwatch(
         Box(
             Modifier
                 .size(40.dp)
-                .scale(scale)
+                .scaledBy(scale)
                 .background(Color(color), CircleShape)
                 .border(
                     if (selected) 3.dp else 1.dp,

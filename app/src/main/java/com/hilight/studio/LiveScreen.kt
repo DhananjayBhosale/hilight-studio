@@ -2,12 +2,6 @@ package com.hilight.studio
 
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +55,7 @@ import androidx.compose.foundation.clickable
  * The countdown ticks locally between status polls, which arrive about every 1.5 s.
  */
 @Composable
-private fun SafetyState(light: MainLight, litUntil: Long, onLightAgain: () -> Unit) {
+internal fun SafetyState(light: MainLight, current: Boolean, litUntil: Long, onLightAgain: () -> Unit) {
     when (light) {
         MainLight.RESTING -> Caption(stringResource(R.string.live_safety_resting))
         MainLight.AUTO_OFF -> CaptionAction(
@@ -70,20 +64,22 @@ private fun SafetyState(light: MainLight, litUntil: Long, onLightAgain: () -> Un
             onClick = onLightAgain,
         )
         MainLight.LIT -> {
-            var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-            // Ticks only while the screen is started, and stops at zero (N-17).
+            // Rounded up, so the last second reads 1 and not 0.
+            val secondsLeft = { (litUntil - SystemClock.elapsedRealtime() + 999) / 1000 }
+            var seconds by remember { mutableLongStateOf(secondsLeft().coerceAtLeast(1)) }
+            // Ticks only while the screen is started, and stops at zero (N-17). A line on its way out
+            // keeps the time it had: switching off ends the light time at once.
             val lifecycleOwner = LocalLifecycleOwner.current
-            LaunchedEffect(litUntil, lifecycleOwner) {
-                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    now = SystemClock.elapsedRealtime()
-                    while (now < litUntil) {
+            LaunchedEffect(litUntil, current, lifecycleOwner) {
+                if (current) lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    var left = secondsLeft()
+                    while (left > 0) {
+                        seconds = left
                         delay(500)
-                        now = SystemClock.elapsedRealtime()
+                        left = secondsLeft()
                     }
                 }
             }
-            // Rounded up, so the last second reads 1 and not 0.
-            val seconds = ((litUntil - now).coerceAtLeast(0L) + 999) / 1000
             Caption(stringResource(R.string.live_safety_countdown, seconds))
         }
         else -> Unit
@@ -102,6 +98,9 @@ private fun tileAccent(pattern: Pattern, color: Int): Color = when {
     pattern == Pattern.RAINBOW -> Color(0xFF7C4DFF)
     else -> Color(0xFFFFB300)
 }
+
+/** The line under the headline: what to do next, or what a test shows. */
+private enum class LiveHint { NO_ARRAY, NO_RENDERER, TAKE_OVER, RULES_ONLY, CHOOSE_STYLE, LOOK }
 
 /** Home surface: the phone itself, the master switch, and one-tap effects. */
 @Composable
@@ -151,92 +150,101 @@ fun LiveScreen(
             profile = profile,
             animate = previewLook != null || windowOpen,
         )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                when {
-                    !profile.hasHiLight -> stringResource(R.string.live_status_unavailable)
-                    !connected -> stringResource(R.string.live_status_not_connected)
-                    light == MainLight.PAUSED -> stringResource(
-                        R.string.live_status_paused,
-                        suppression?.let { stringResource(it.shortRes) }.orEmpty(),
-                    )
-                    light == MainLight.OFF -> stringResource(R.string.live_status_system)
-                    light == MainLight.RESTING -> stringResource(R.string.live_status_resting)
-                    light == MainLight.RULES_ONLY -> stringResource(
-                        R.string.live_status_on,
-                        stringResource(R.string.live_rules_only),
-                    )
-                    else -> stringResource(
-                        if (light == MainLight.AUTO_OFF) R.string.live_status_auto_off
-                        else R.string.live_status_on,
-                        stringResource(ambient.pattern.labelRes),
-                    )
-                },
-                style = MaterialTheme.typography.titleMedium,
-                // Weighted so the status line is the thing that wraps. Unweighted, both children
-                // competed for the row and Japanese — where this line runs half again as long as the
-                // English — squeezed the model name into a two-line sliver against the edge.
-                modifier = Modifier.weight(1f, fill = false),
+        val headline = when {
+            !profile.hasHiLight -> stringResource(R.string.live_status_unavailable)
+            !connected -> stringResource(R.string.live_status_not_connected)
+            light == MainLight.PAUSED -> stringResource(
+                R.string.live_status_paused,
+                suppression?.let { stringResource(it.shortRes) }.orEmpty(),
             )
-            Spacer(Modifier.width(8.dp))
-            Caption(modelName)
+            light == MainLight.OFF -> stringResource(R.string.live_status_system)
+            light == MainLight.RESTING -> stringResource(R.string.live_status_resting)
+            light == MainLight.RULES_ONLY -> stringResource(
+                R.string.live_status_on,
+                stringResource(R.string.live_rules_only),
+            )
+            else -> stringResource(
+                if (light == MainLight.AUTO_OFF) R.string.live_status_auto_off
+                else R.string.live_status_on,
+                stringResource(ambient.pattern.labelRes),
+            )
         }
-        when {
-            !profile.hasHiLight -> Caption(stringResource(R.string.live_hint_no_array, modelName))
-            light == MainLight.NOT_CONNECTED -> CaptionAction(
-                text = stringResource(R.string.live_hint_no_renderer),
-                button = stringResource(R.string.live_status_open_setup),
-                tonal = false,
-                onClick = onOpenSetup,
-            )
-            light == MainLight.OFF -> Caption(stringResource(R.string.live_hint_take_over))
-            light == MainLight.RULES_ONLY -> {
-                val hint = stringResource(R.string.live_hint_rules_only)
-                if (rules.any { it.enabled } || privacyRules.any { it.enabled }) Caption(hint)
-                else CaptionAction(
-                    text = hint,
-                    button = stringResource(R.string.live_choose_style),
-                    onClick = onOpenStyle,
-                )
-            }
+        val hint = when {
+            !profile.hasHiLight -> LiveHint.NO_ARRAY
+            light == MainLight.NOT_CONNECTED -> LiveHint.NO_RENDERER
+            light == MainLight.OFF -> LiveHint.TAKE_OVER
+            light == MainLight.RULES_ONLY ->
+                if (rules.any { it.enabled } || privacyRules.any { it.enabled }) LiveHint.RULES_ONLY
+                else LiveHint.CHOOSE_STYLE
             // Only while something is lit; turning a dark phone over shows nothing.
-            light == MainLight.LIT || previewLook != null ->
-                Caption(stringResource(R.string.live_hint_look))
+            light == MainLight.LIT || previewLook != null -> LiveHint.LOOK
+            else -> null
+        }
+        Column {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SwapText(
+                    headline,
+                    // Weighted so the status line is the thing that wraps. Unweighted, both children
+                    // competed for the row and Japanese — where this line runs half again as long as
+                    // the English — squeezed the model name into a two-line sliver against the edge.
+                    modifier = Modifier.weight(1f, fill = false),
+                ) { Text(it, style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.width(8.dp))
+                Caption(modelName)
+            }
+            Reveal(hint) { shownHint ->
+                when (shownHint) {
+                    LiveHint.NO_ARRAY -> Caption(stringResource(R.string.live_hint_no_array, modelName))
+                    LiveHint.NO_RENDERER -> CaptionAction(
+                        text = stringResource(R.string.live_hint_no_renderer),
+                        button = stringResource(R.string.live_status_open_setup),
+                        tonal = false,
+                        onClick = onOpenSetup,
+                    )
+                    LiveHint.TAKE_OVER -> Caption(stringResource(R.string.live_hint_take_over))
+                    LiveHint.RULES_ONLY -> Caption(stringResource(R.string.live_hint_rules_only))
+                    LiveHint.CHOOSE_STYLE -> CaptionAction(
+                        text = stringResource(R.string.live_hint_rules_only),
+                        button = stringResource(R.string.live_choose_style),
+                        onClick = onOpenStyle,
+                    )
+                    LiveHint.LOOK -> Caption(stringResource(R.string.live_hint_look))
+                }
+            }
         }
     }
 
     PixelCard(tone = 2) {
-        PixelToggleRow(
-            title = stringResource(R.string.live_toggle),
-            subtitle = null,
-            checked = enabled,
-            onChange = { store.setEnabled(it) },
-        )
-        suppression?.let {
-            // The full explanation, not the tile's two-word form in Suppression.shortRes.
-            Caption(
-                stringResource(
-                    when (it) {
-                        Suppression.QUIET_HOURS -> R.string.live_suppressed_quiet_hours
-                        Suppression.LOW_BATTERY -> R.string.live_suppressed_low_battery
-                        Suppression.POWER_SAVER -> R.string.live_suppressed_power_saver
-                        Suppression.SCREEN_ON -> R.string.live_suppressed_screen_on
-                        Suppression.NOT_FACE_DOWN -> R.string.live_suppressed_not_face_down
-                    }
-                )
+        Column {
+            PixelToggleRow(
+                title = stringResource(R.string.live_toggle),
+                subtitle = null,
+                checked = enabled,
+                onChange = { store.setEnabled(it) },
             )
-        }
-        AnimatedVisibility(
-            visible = light == MainLight.LIT || light == MainLight.AUTO_OFF ||
-                light == MainLight.RESTING,
-            enter = fadeIn(tween(200)) + expandVertically(tween(240)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(200)),
-        ) {
-            SafetyState(light, litUntil, onLightAgain = { store.pushCurrent() })
+            Reveal(suppression) {
+                // The full explanation, not the tile's two-word form in Suppression.shortRes.
+                Caption(
+                    stringResource(
+                        when (it) {
+                            Suppression.QUIET_HOURS -> R.string.live_suppressed_quiet_hours
+                            Suppression.LOW_BATTERY -> R.string.live_suppressed_low_battery
+                            Suppression.POWER_SAVER -> R.string.live_suppressed_power_saver
+                            Suppression.SCREEN_ON -> R.string.live_suppressed_screen_on
+                            Suppression.NOT_FACE_DOWN -> R.string.live_suppressed_not_face_down
+                        }
+                    )
+                )
+            }
+            Reveal(
+                light.takeIf {
+                    it == MainLight.LIT || it == MainLight.AUTO_OFF || it == MainLight.RESTING
+                },
+            ) { SafetyState(it, it == light, litUntil, onLightAgain = { store.pushCurrent() }) }
         }
     }
 
@@ -315,7 +323,9 @@ fun LiveScreen(
         SectionTitle(
             stringResource(R.string.live_rules_title),
             trailing = {
-                Caption(stringResource(R.string.live_rules_on_count, rules.count { it.enabled }))
+                CountCaption(rules.count { it.enabled }) {
+                    stringResource(R.string.live_rules_on_count, it)
+                }
             },
         )
         if (rules.isEmpty()) {
