@@ -100,6 +100,23 @@ private const val SHORT_SCREEN_DP = 520
 private const val LED_WAVE_MS = 3_200
 private val LED_HERO_BACKGROUND = Color(0xFF16171A)
 
+/** The version the "what's new" list below was written for; any other version doesn't show it. */
+private const val NEWS_VERSION = 22
+private val hasNews = BuildConfig.VERSION_CODE == NEWS_VERSION
+
+private enum class NewsBadge(val label: Int) {
+    NEW(R.string.whats_new_badge_new),
+    MOTION(R.string.whats_new_badge_motion),
+    BETTER(R.string.whats_new_badge_better),
+}
+
+private val news = listOf(
+    NewsBadge.NEW to R.string.whats_new_low_battery,
+    NewsBadge.NEW to R.string.whats_new_inspector,
+    NewsBadge.MOTION to R.string.whats_new_motion,
+    NewsBadge.BETTER to R.string.whats_new_quality,
+)
+
 private enum class PromptReason { STYLES, UPDATE }
 
 private enum class PurchaseStatus { IDLE, CONNECTING, READY, PURCHASING, PENDING, ERROR }
@@ -224,6 +241,7 @@ internal class SupportPromptState(
             ),
             supporterOwned = supporterOwned,
             ownershipKnown = ownershipKnown,
+            hasNews = hasNews,
         )
         if (decide() == UpdateOfferDecision.WAIT) {
             // A supporter who bought on another device is only known once Play answers. The
@@ -606,6 +624,7 @@ internal class SupportPromptState(
     @Composable
     private fun SupportDialog() {
         val purchasesEnabled = purchaseStatus != PurchaseStatus.PURCHASING
+        val showNews = hasNews && promptReason == PromptReason.UPDATE
         Dialog(
             onDismissRequest = ::continueFree,
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -629,58 +648,78 @@ internal class SupportPromptState(
                     ) {
                         Text(
                             stringResource(
-                                if (promptReason == PromptReason.UPDATE) R.string.supporter_prompt_update_title
-                                else R.string.supporter_prompt_title
+                                when {
+                                    showNews -> R.string.whats_new_title
+                                    promptReason == PromptReason.UPDATE -> R.string.supporter_prompt_update_title
+                                    else -> R.string.supporter_prompt_title
+                                }
                             ),
                             style = MaterialTheme.typography.headlineSmall,
                             textAlign = TextAlign.Center,
                         )
-                        Text(
-                            stringResource(R.string.supporter_prompt_line),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                        Button(
-                            onClick = ::launchLifetimePurchase,
-                            enabled = purchasesEnabled,
-                            // Black on a light dialog, white on a dark one.
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.onSurface,
-                                contentColor = MaterialTheme.colorScheme.surface,
-                            ),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        ) {
+                        if (showNews) NewsList()
+                        if (supporterOwned) {
                             Text(
-                                lifetimePrice?.let { stringResource(R.string.supporter_popup_lifetime, it) }
-                                    ?: stringResource(R.string.supporter_lifetime)
+                                stringResource(R.string.supporter_badge_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                             )
-                        }
-                        OutlinedButton(
-                            onClick = ::launchMonthlyPurchase,
-                            enabled = purchasesEnabled,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                monthlyPrice?.let { stringResource(R.string.supporter_popup_monthly, it) }
-                                    ?: stringResource(R.string.supporter_monthly)
-                            )
-                        }
-                        TextButton(onClick = ::continueFree, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.supporter_maybe_later))
-                        }
-                        PurchaseStatusText(purchaseStatus, ::retryProducts, acknowledgementFailed)
-                        Text(
-                            stringResource(R.string.supporter_prompt_fine),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
+                            Button(
+                                onClick = ::continueFree,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text(stringResource(R.string.common_close)) }
+                        } else SupportChoices(purchasesEnabled)
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun SupportChoices(purchasesEnabled: Boolean) {
+        Text(
+            stringResource(R.string.supporter_prompt_line),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        Button(
+            onClick = ::launchLifetimePurchase,
+            enabled = purchasesEnabled,
+            // Black on a light dialog, white on a dark one.
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = MaterialTheme.colorScheme.surface,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(
+                lifetimePrice?.let { stringResource(R.string.supporter_popup_lifetime, it) }
+                    ?: stringResource(R.string.supporter_lifetime)
+            )
+        }
+        OutlinedButton(
+            onClick = ::launchMonthlyPurchase,
+            enabled = purchasesEnabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(
+                monthlyPrice?.let { stringResource(R.string.supporter_popup_monthly, it) }
+                    ?: stringResource(R.string.supporter_monthly)
+            )
+        }
+        TextButton(onClick = ::continueFree, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.supporter_maybe_later))
+        }
+        PurchaseStatusText(purchaseStatus, ::retryProducts, acknowledgementFailed)
+        Text(
+            stringResource(R.string.supporter_prompt_fine),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 
     @Composable
@@ -708,6 +747,43 @@ internal class SupportPromptState(
                 Text(
                     lifetimePrice?.let { stringResource(R.string.supporter_lifetime_price, it) }
                         ?: stringResource(R.string.supporter_lifetime)
+                )
+            }
+        }
+    }
+}
+
+/** What this version brings, each line led by a badge that names the kind of change. */
+@Composable
+private fun NewsList() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        news.forEach { (badge, text) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val (container, content) = when (badge) {
+                    NewsBadge.NEW -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+                    NewsBadge.MOTION ->
+                        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                    NewsBadge.BETTER ->
+                        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                }
+                Surface(shape = CircleShape, color = container, contentColor = content) {
+                    Text(
+                        stringResource(badge.label),
+                        style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Text(
+                    stringResource(text),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

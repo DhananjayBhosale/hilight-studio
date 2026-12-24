@@ -35,7 +35,8 @@ internal enum class UpdateOfferDecision {
 /**
  * Settles the after-update offer. The choice is offered only once Play has answered whether the
  * user already supports the app, so a supporter who bought on another device is never asked; until
- * then the decision waits for a later open instead of being lost.
+ * then the decision waits for a later open instead of being lost. [hasNews] says this version has a
+ * "what's new" list, which supporters see as well.
  */
 internal fun decideSupportOfferAfterUpdate(
     lastSeenVersion: Int,
@@ -44,10 +45,14 @@ internal fun decideSupportOfferAfterUpdate(
     promptShownThisVersion: Boolean,
     supporterOwned: Boolean,
     ownershipKnown: Boolean,
+    hasNews: Boolean = false,
 ): UpdateOfferDecision = when {
+    // A supporter gets the news too, without the purchase buttons.
     !shouldOfferSupportAfterUpdate(
-        lastSeenVersion, installedByUpdate, currentVersion, promptShownThisVersion, supporterOwned,
+        lastSeenVersion, installedByUpdate, currentVersion, promptShownThisVersion,
+        supporterOwned && !hasNews,
     ) -> UpdateOfferDecision.SKIP
+    supporterOwned -> UpdateOfferDecision.SHOW
     !ownershipKnown -> UpdateOfferDecision.WAIT
     else -> UpdateOfferDecision.SHOW
 }

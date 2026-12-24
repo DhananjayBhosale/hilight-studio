@@ -21,8 +21,8 @@
     <string name="supporter_prompt_title">Highlight Studio を応援</string>
     <string name="supporter_prompt_update_title">アップデートありがとうございます</string>
     <string name="supporter_prompt_line">皆さまの応援で、Highlight は誰でも無料で使えます。</string>
-    <string name="supporter_popup_lifetime">%1$s · 買い切り</string>
-    <string name="supporter_popup_monthly">%1$s / 月</string>
+    <string name="supporter_popup_lifetime">一度だけ応援 · %1$s 買い切り</string>
+    <string name="supporter_popup_monthly">毎月応援 · %1$s</string>
     <string name="supporter_maybe_later">あとで</string>
     <string name="supporter_prompt_fine">月額は解約まで自動更新されます。</string>
     <string name="supporter_monthly">毎月応援</string>
@@ -37,4 +37,12 @@
     <string name="supporter_retry">再試行</string>
     <string name="supporter_unconfirmed">Google Play で購入の確認がまだ完了していません。</string>
     <string name="supporter_unavailable">現在購入できませんが、すべてのスタイルは引き続き無料です。</string>
+    <string name="whats_new_title">新しいアップデートを公開しました</string>
+    <string name="whats_new_badge_new">新機能</string>
+    <string name="whats_new_badge_motion">動き</string>
+    <string name="whats_new_badge_better">改善</string>
+    <string name="whats_new_low_battery">電池残量低下の通知</string>
+    <string name="whats_new_inspector">点灯した理由・しなかった理由を表示</string>
+    <string name="whats_new_motion">より滑らかなアニメーション</string>
+    <string name="whats_new_quality">使いやすさの改善</string>
 </resources>

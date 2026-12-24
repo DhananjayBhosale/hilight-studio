@@ -7,10 +7,13 @@ All notable changes to HiLight Studio are documented here.
 Added
 - The notification inspector shows what HiLight decided for each notification, for example "App rule matched. No light: Do Not Disturb." A notification that no rule matched has an "Add app rule" button.
 - A new rule starts with a color that no other rule uses.
+- "Low battery warning" in Setup → Device signals: three red blinks when an unplugged phone falls to 15%. It is off by default. Battery Saver and "Pause on low battery" don't hide it; quiet hours, Do Not Disturb and face-down mode do.
 - A Quick Settings tile can be added from Setup.
 - Motion that shows what changed: rules slide to their new place, options unfold from their switch, a new rule or saved style scrolls into view, Stop drains with the time left of a test, and the Live screen changes smoothly. With "Remove animations" on, everything changes at once.
 
 Changed
+- The notification inspector leaves out ongoing notifications such as music, timers and calls. They never light, and they pushed the real ones off the list.
+- Play edition only: the first open after this update shows what is new, with the support choices below it. Supporters see the news without the support buttons.
 - Clearer Live, Apps, Style and Setup screens in English and Japanese. Unsaved edits survive rotation, and controls fit at large text sizes.
 - An "alert only once" update lights a text rule the first time it matches.
 - "Learn the next message" ends after five minutes.

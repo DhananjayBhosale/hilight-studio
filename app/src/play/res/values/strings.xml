@@ -24,8 +24,8 @@
     <string name="supporter_prompt_title">Support Highlight Studio</string>
     <string name="supporter_prompt_update_title">Thanks for updating</string>
     <string name="supporter_prompt_line">Support keeps Highlight free for everyone.</string>
-    <string name="supporter_popup_lifetime">%1$s · Lifetime</string>
-    <string name="supporter_popup_monthly">%1$s / month</string>
+    <string name="supporter_popup_lifetime">Support once · %1$s lifetime</string>
+    <string name="supporter_popup_monthly">Support monthly · %1$s</string>
     <string name="supporter_maybe_later">Maybe later</string>
     <string name="supporter_prompt_fine">Monthly renews until canceled.</string>
     <string name="supporter_monthly">Support monthly</string>
@@ -40,4 +40,12 @@
     <string name="supporter_retry">Try again</string>
     <string name="supporter_unconfirmed">Google Play hasn\'t confirmed your purchase yet.</string>
     <string name="supporter_unavailable">Purchases are unavailable right now, and every style is still free.</string>
+    <string name="whats_new_title">New update is live</string>
+    <string name="whats_new_badge_new">New</string>
+    <string name="whats_new_badge_motion">Motion</string>
+    <string name="whats_new_badge_better">Better</string>
+    <string name="whats_new_low_battery">Low battery warning</string>
+    <string name="whats_new_inspector">See why a notification lit or not</string>
+    <string name="whats_new_motion">Smoother animations</string>
+    <string name="whats_new_quality">Quality-of-life updates</string>
 </resources>

@@ -75,4 +75,16 @@ class SupportPromptPolicyTest {
         assertFalse(showsPurchaseStatus(supporterOwned = true, acknowledgementFailed = false))
         assertTrue(showsPurchaseStatus(supporterOwned = false, acknowledgementFailed = false))
     }
+
+    @Test fun `a version with news shows it to supporters too, once`() {
+        fun decide(lastSeen: Int = 21, shown: Boolean = false, owned: Boolean = true, known: Boolean = true) =
+            decideSupportOfferAfterUpdate(lastSeen, true, 22, shown, owned, known, hasNews = true)
+        assertEquals(UpdateOfferDecision.SHOW, decide())
+        // Saved ownership is enough: a supporter sees the news offline as well.
+        assertEquals(UpdateOfferDecision.SHOW, decide(known = false))
+        assertEquals(UpdateOfferDecision.SKIP, decide(lastSeen = 22))
+        assertEquals(UpdateOfferDecision.SKIP, decide(shown = true))
+        // Someone who may be a supporter is still not asked before Google Play answers.
+        assertEquals(UpdateOfferDecision.WAIT, decide(owned = false, known = false))
+    }
 }
