@@ -2,6 +2,31 @@
 
 All notable changes to HiLight Studio are documented here.
 
+## 1.0.20-rc.1 — not released yet
+
+Added
+- The notification inspector shows what HiLight decided for each notification, for example "App rule matched. No light: Do Not Disturb." A notification that no rule matched has an "Add app rule" button.
+- A new rule starts with a color that no other rule uses.
+- A Quick Settings tile can be added from Setup.
+- Motion that shows what changed: rules slide to their new place, options unfold from their switch, a new rule or saved style scrolls into view, Stop drains with the time left of a test, and the Live screen changes smoothly. With "Remove animations" on, everything changes at once.
+
+Changed
+- Clearer Live, Apps, Style and Setup screens in English and Japanese. Unsaved edits survive rotation, and controls fit at large text sizes.
+- An "alert only once" update lights a text rule the first time it matches.
+- "Learn the next message" ends after five minutes.
+- Do Not Disturb stops a flash that is already playing, and quiet hours start on their minute.
+- The light process turns the LEDs off and ends when the app is uninstalled. The renderer revision is now 15, so an older running renderer is replaced after the update.
+
+Fixed
+- The app starts even when a saved setting is damaged.
+- Switching HiLight off is repeated until storage takes it, so an old look can't stay lit.
+- An older alert no longer replaces a newer one, and shown notifications no longer flash again after a reconnect.
+- A rule for one person no longer lights for everyone in a group that person is in.
+- Importing rules keeps chats that share a name, and imported rules can always be exported again.
+- The inspector no longer keeps message text in memory.
+
+Not confirmed on a phone yet: root on KernelSU, stopping the light after an uninstall, and the smoothness of the new motion.
+
 ## 1.0.19-rc.1 — 2026-11-11
 
 - Fixed a likely cause of root startup timing out (`phase cleanup, failure timeout`) after a reboot or with a leftover renderer: the cleanup scan no longer starts a `readlink` process per kernel thread. An old renderer now gets TERM, then KILL after about five seconds if the exact same process is still running; the overall limit is 15 seconds. Copy LED diagnostics adds `renderer_stuck` and `other_renderer_running`. After a reboot, root no longer tries to stop the previous boot's renderer; the app forgets it, because that stop call is what timed out under KernelSU. False "renderer stuck" reports are also fewer. A previous renderer that already exited, or whose process ID now belongs to a kernel thread, no longer makes every root retry fail. This has been unit tested only and needs confirmation on a rooted Pixel 11 Pro with KernelSU.
