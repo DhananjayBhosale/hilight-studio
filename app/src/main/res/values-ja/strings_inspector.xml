@@ -37,8 +37,8 @@
     <!-- Shown at the top of the dialog, and passed into inspector_export_note so the same promise
          travels with the exported data. 出力 is the same word the chooser title uses, so the promise
          names the very thing being sent. -->
-    <!-- "Names, ids and structure only. Message text is never shown here and never exported." -->
-    <string name="inspector_privacy_note">名前、ID、構造のみです。メッセージ本文は出力されません。タイトルには本文が含まれることがあるため、表示するまで隠れています。</string>
+    <!-- "Names, ids, structure and HiLight's decision only. Message text is never exported; titles can contain it, so they stay hidden unless you show them." -->
+    <string name="inspector_privacy_note">名前、ID、構造、HiLight の判定のみです。メッセージ本文は出力されません。タイトルには本文が含まれることがあるため、表示するまで隠れています。</string>
 
     <!-- How many notifications are listed. %1$d is the number of notifications. -->
     <!-- "The last notification HiLight saw." -->
@@ -117,5 +117,41 @@
     <string name="inspector_show_titles">タイトルを表示</string>
     <!-- "hidden": shown in place of a title -->
     <string name="inspector_hidden">非表示</string>
+
+    <!-- What HiLight decided for the notification: the first line of its card. The decision only,
+         never what the LEDs did. %1$s is the kind of rule (inspector_rule_*), never its name;
+         %2$s is a short reason (suppression_* or inspector_reason_*), a noun phrase. -->
+    <!-- "%1$s matched. Light requested." -->
+    <string name="inspector_result_requested">%1$sに一致しました。点灯を要求しました。</string>
+    <!-- "%1$s matched. No light: %2$s." -->
+    <string name="inspector_result_blocked">%1$sに一致しました。点灯しませんでした（%2$s）。</string>
+    <!-- "Chat rule" -->
+    <string name="inspector_rule_chat">チャットのルール</string>
+    <!-- "Keyword rule" -->
+    <string name="inspector_rule_keyword">キーワードのルール</string>
+    <!-- "App rule" -->
+    <string name="inspector_rule_app">アプリ全体のルール</string>
+    <!-- "Any app rule" -->
+    <string name="inspector_rule_any_app">「すべてのアプリ」のルール</string>
+    <!-- "HiLight is off" -->
+    <string name="inspector_reason_off">HiLight がオフ</string>
+    <!-- "Do Not Disturb" -->
+    <string name="inspector_reason_dnd">サイレントモード</string>
+    <!-- "silent notification" -->
+    <string name="inspector_reason_silent">サイレント通知</string>
+    <!-- "removed or replaced first" -->
+    <string name="inspector_reason_gone">点灯前に削除または置き換え</string>
+    <!-- "No light: a matching rule is off." -->
+    <string name="inspector_result_rule_off">点灯なし: 一致するルールがオフです。</string>
+    <!-- "No light: the rule's keyword is missing." -->
+    <string name="inspector_result_keyword">点灯なし: ルールのキーワードが含まれていません。</string>
+    <!-- "No light: the Any app rule excludes this app." -->
+    <string name="inspector_result_excluded">点灯なし: 「すべてのアプリ」のルールがこのアプリを除外しています。</string>
+    <!-- "No rule matches." -->
+    <string name="inspector_result_no_rule">一致するルールがありません。</string>
+    <!-- "Update of an earlier notification, skipped." -->
+    <string name="inspector_result_update">以前の通知の更新なので、スキップしました。</string>
+    <!-- "Ongoing notification, which HiLight ignores." -->
+    <string name="inspector_result_ongoing">継続中の通知のため、HiLight は無視しました。</string>
 
 </resources>

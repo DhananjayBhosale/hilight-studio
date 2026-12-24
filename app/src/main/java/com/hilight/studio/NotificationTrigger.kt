@@ -134,16 +134,20 @@ class NotificationTrigger : NotificationListenerService() {
         updateIncomingCall(sbn)
         if (store.deviceSignals.settings.value.callsEnabled && incoming(sbn)) return
         val info = readMessage(sbn)
-        store.notePeek(info)
+        val peek = store.notePeek(info)
+        fun decided(verdict: PeekVerdict, rule: AppRule? = null) =
+            store.notePeekOutcome(peek, PeekOutcome(verdict, rule?.let { RuleKind.of(it) }))
         store.noteConversation(info)
 
         // The app's own "3 new messages" wrapper, and media/progress notifications that repeat a lot.
         if (info.isGroupSummary || info.isOngoing) {
+            decided(if (info.isGroupSummary) PeekVerdict.GROUP_SUMMARY else PeekVerdict.ONGOING)
             reminders.remove(sbn.key)
             return
         }
         val matched = store.ruleForMessage(info)
         if (!isNewMessage(info, matched)) {
+            decided(PeekVerdict.UPDATE)
             updateReminder(sbn, matched)
             // The stamps go in the line because they are the only way to tell a genuine duplicate
             // (identical stamp) from a message that arrived carrying an older one — a resend, or a
@@ -158,10 +162,12 @@ class NotificationTrigger : NotificationListenerService() {
         }
 
         val rule = matched ?: run {
+            runCatching { missOutcome(store.rules.value, info)?.let { store.notePeekOutcome(peek, it) } }
             reminders.remove(sbn.key)
             return
         }
         if (rule.keyword.isNotBlank() && !matchesKeyword(info, rule.keyword)) {
+            if (!info.readFailed) decided(PeekVerdict.PHRASE_MISSING)
             reminders.remove(sbn.key)
             return
         }
@@ -177,16 +183,19 @@ class NotificationTrigger : NotificationListenerService() {
         // inside fireAlert record the match for the same reason.
         if (rule.onlyWhenScreenOff && screenOn()) {
             Log.i(TAG, "matched ${info.pkg} but the rule only flashes with the screen off")
+            decided(PeekVerdict.SCREEN_ON, rule)
             store.noteRuleFired(rule, info)
             return
         }
         if (rule.onlyWhenFaceDown && !store.isFaceDownNow()) {
             Log.i(TAG, "matched ${info.pkg} but the rule only flashes while face down")
+            decided(PeekVerdict.NOT_FACE_DOWN, rule)
             store.noteRuleFired(rule, info)
             return
         }
         if (store.respectDnd.value && inDoNotDisturb()) {
             Log.i(TAG, "matched ${info.pkg} but suppressed by Do Not Disturb")
+            decided(PeekVerdict.DO_NOT_DISTURB, rule)
             store.noteRuleFired(rule, info)
             return
         }
@@ -199,7 +208,7 @@ class NotificationTrigger : NotificationListenerService() {
             ?: if (rule.isCatchAll) MatchStrength.CATCH_ALL else MatchStrength.APP
         val scope = if (rule.isConversationRule) "chat" else "app"
         Log.i(TAG, "alert for ${info.pkg} rule=$scope match=$how pattern=${rule.pattern.key}")
-        fireRule(rule, sbn.key, "notification:${sbn.key}")
+        fireRule(rule, sbn.key, "notification:${sbn.key}", peek = peek)
         store.noteRuleFired(rule, info)
     }
 
@@ -394,18 +403,28 @@ class NotificationTrigger : NotificationListenerService() {
     /** Counts alerts handed over, so one that waited for its colour can tell a newer one came. */
     private val alertTurn = AtomicLong()
 
-    private fun fireRule(rule: AppRule, notificationKey: String, owner: String, savedRule: AppRule = rule) {
+    /** [peek]: the inspector's entry for the arrival this alert answers; a reminder has none. */
+    private fun fireRule(
+        rule: AppRule, notificationKey: String, owner: String, savedRule: AppRule = rule, peek: Long = 0L,
+    ) {
         val turn = alertTurn.incrementAndGet()
-        if (!rule.useAppColor || rule.randomColor) { store.fireAlert(rule, owner); return }
+        if (!rule.useAppColor || rule.randomColor) { store.fireAlert(rule, owner, peek); return }
+        val gone = { store.notePeekOutcome(peek, PeekOutcome(PeekVerdict.GONE, RuleKind.of(savedRule))) }
         observationScope?.launch {
-            val notification = runCatching { activeNotifications?.firstOrNull { it.key == notificationKey } }.getOrNull() ?: return@launch
+            // "Gone" is said only where it is known. A query that fails proves nothing about the
+            // notification, so the alert is dropped as before and the inspector is told nothing.
+            val active = runCatching { activeNotifications }.getOrNull() ?: return@launch
+            val notification = active.firstOrNull { it.key == notificationKey } ?: return@launch gone()
             val coloured = AppColor.applyTo(rule, this@NotificationTrigger, notification.packageName)
-            if (alertTurn.get() != turn) return@launch
+            if (alertTurn.get() != turn) return@launch gone()
             // Icon lookup never keeps a removed notification or an edited rule alive.
-            if (store.rules.value.none { it == savedRule || (it.id == savedRule.id && it.copy(conversationKey = savedRule.conversationKey) == savedRule) } ||
-                runCatching { activeNotifications?.none { it.key == notificationKey } }.getOrNull() != false ||
-                (owner.startsWith("reminder:") && !locked())) return@launch
-            store.fireAlert(coloured, owner)
+            val edited = store.rules.value.none { it == savedRule || (it.id == savedRule.id && it.copy(conversationKey = savedRule.conversationKey) == savedRule) }
+            val removed = if (edited) null else runCatching { activeNotifications?.none { it.key == notificationKey } }.getOrNull()
+            if (edited || removed != false || (owner.startsWith("reminder:") && !locked())) {
+                if (edited || removed == true) gone()
+                return@launch
+            }
+            store.fireAlert(coloured, owner, peek)
         }
     }
 

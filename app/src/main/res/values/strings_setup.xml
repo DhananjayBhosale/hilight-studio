@@ -111,7 +111,7 @@
     <string name="setup_state_needed">needed</string>
     <string name="setup_notif_body">Lets rules see which app notified you.</string>
     <string name="setup_open_notif_access">Open notification access</string>
-    <string name="setup_inspector_body">Shows what HiLight reads from each notification, without message text.</string>
+    <string name="setup_inspector_body">Shows what HiLight reads from each notification and what it decided, without message text.</string>
     <string name="setup_inspector_button">Notification inspector</string>
 
     <!-- The remembered chat names, which exist so per-contact rules need no typing. Said two ways

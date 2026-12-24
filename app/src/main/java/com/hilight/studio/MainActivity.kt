@@ -129,6 +129,9 @@ private fun App(store: Store, setupRequests: Int) {
     var tabIndex by rememberSaveable { mutableIntStateOf(if (setupRequests > 0) Tab.SETUP.ordinal else 0) }
     // An intent that reaches an existing or restored activity overrides the saved tab.
     LaunchedEffect(setupRequests) { if (setupRequests > 0) tabIndex = Tab.SETUP.ordinal }
+    // The inspector's "Add app rule" names an app; the Apps tab opens its editor.
+    val ruleRequest by store.ruleRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(ruleRequest) { if (ruleRequest != null) tabIndex = Tab.APPS.ordinal }
     val tab = Tab.entries[tabIndex.coerceIn(0, Tab.entries.lastIndex)]
     val status by store.status.collectAsStateWithLifecycle()
     val active by store.activeTransport.collectAsStateWithLifecycle()

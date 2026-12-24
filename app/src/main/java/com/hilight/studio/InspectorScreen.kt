@@ -9,7 +9,6 @@ import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -64,6 +63,7 @@ import org.json.JSONObject
 fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val peeks by store.recentPeeks.collectAsStateWithLifecycle()
+    val rules by store.rules.collectAsStateWithLifecycle()
     // A title is message text for many apps that aren't chats, so it stays hidden until asked for.
     var showTitles by remember { mutableStateOf(false) }
 
@@ -80,46 +80,64 @@ fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { ButtonLabel(stringResource(R.string.common_close)) }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PixelCard(tone = 3) {
-                    Caption(privacyNote)
-                    ToggleRow(stringResource(R.string.inspector_show_titles), showTitles) {
-                        showTitles = it
-                    }
-                    if (peeks.isNotEmpty()) {
-                        Caption(
-                            if (peeks.size == 1) stringResource(R.string.inspector_seen_one)
-                            else stringResource(R.string.inspector_seen_many, peeks.size)
-                        )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            // built on the tap rather than on every recomposition: the list changes
-                            // while the dialog is open, every time a notification arrives
-                            Button(
-                                onClick = { copyJson(ctx, peeksToJson(peeks, exportNote, showTitles)) },
-                                modifier = Modifier.weight(1f),
-                            ) { ButtonLabel(stringResource(R.string.inspector_copy_json)) }
-                            TextButton(
-                                onClick = { shareJson(ctx, peeksToJson(peeks, exportNote, showTitles)) },
-                                modifier = Modifier.weight(1f),
-                            ) { ButtonLabel(stringResource(R.string.inspector_send)) }
+            // One list for the note and the notifications, so the note scrolls away with them: at a
+            // large font it would otherwise take the height the notifications need.
+            LazyColumn(Modifier.heightIn(max = 560.dp)) {
+                item {
+                    PixelCard(tone = 3) {
+                        Caption(privacyNote)
+                        ToggleRow(stringResource(R.string.inspector_show_titles), showTitles) {
+                            showTitles = it
+                        }
+                        if (peeks.isNotEmpty()) {
+                            Caption(
+                                if (peeks.size == 1) stringResource(R.string.inspector_seen_one)
+                                else stringResource(R.string.inspector_seen_many, peeks.size)
+                            )
+                            // stacks at a large font, where "Copy" showed as "C…"
+                            ButtonGroup { buttonModifier ->
+                                // built on the tap rather than on every recomposition: the list changes
+                                // while the dialog is open, every time a notification arrives
+                                Button(
+                                    onClick = { copyJson(ctx, exportJson(peeks, exportNote, showTitles)) },
+                                    modifier = buttonModifier,
+                                ) { ButtonLabel(stringResource(R.string.inspector_copy_json)) }
+                                TextButton(
+                                    onClick = { shareJson(ctx, exportJson(peeks, exportNote, showTitles)) },
+                                    modifier = buttonModifier,
+                                ) { ButtonLabel(stringResource(R.string.inspector_send)) }
+                            }
                         }
                     }
                 }
-
                 if (peeks.isEmpty()) {
-                    PixelCard(tone = 3) {
-                        SectionTitle(stringResource(R.string.inspector_empty_title))
-                        Caption(stringResource(R.string.inspector_empty_body))
-                        Caption(stringResource(R.string.inspector_empty_access))
+                    item {
+                        PixelCard(tone = 3) {
+                            SectionTitle(stringResource(R.string.inspector_empty_title))
+                            Caption(stringResource(R.string.inspector_empty_body))
+                            Caption(stringResource(R.string.inspector_empty_access))
+                        }
                     }
                 } else {
-                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        // no item key: the same notification is re-posted with the same key every
-                        // time a chat updates, and duplicate keys are fatal to a lazy list
-                        items(peeks) { peek -> PeekCard(peek, showTitles) }
+                    // Keyed by the arrival, never by the notification key: the same notification is
+                    // re-posted with the same key every time a chat updates, and duplicate keys are
+                    // fatal to a lazy list.
+                    items(peeks, key = { it.id }) { peek ->
+                        val pkg = peek.info.pkg
+                        val installed = remember(pkg) {
+                            runCatching { ctx.packageManager.getApplicationInfo(pkg, 0) }.isSuccess
+                        }
+                        // Offered where no rule answered and the app, still installed, has no
+                        // notification rule yet, so the button never opens a second rule beside a first.
+                        val canAdd = peek.outcome?.verdict == PeekVerdict.NO_RULE && installed &&
+                            notificationAppRule(rules, pkg) == null
+                        PeekCard(
+                            peek.info, peek.outcome, showTitles,
+                            onAddRule = if (canAdd) ({
+                                store.requestRuleFor(pkg)
+                                onDismiss()
+                            }) else null,
+                        )
                     }
                 }
             }
@@ -129,24 +147,15 @@ fun NotificationInspectorDialog(store: Store, onDismiss: () -> Unit) {
 
 /** One notification, as the matcher sees it. */
 @Composable
-private fun PeekCard(peek: MessageInfo, showTitle: Boolean) {
+private fun PeekCard(peek: MessageInfo, outcome: PeekOutcome?, showTitle: Boolean, onAddRule: (() -> Unit)?) {
     val name = peek.displayName
+    val decision = outcomeLine(outcome)
     PixelCard(tone = 3) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // the package is bounded so a long one wraps instead of squeezing the pill out of the row
-            Text(
-                peek.pkg,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-            )
-            // The distinction that decides whether a rule is even writable, so it is the one thing
-            // readable at a glance. A failed read gets its own state rather than being folded into
-            // "no name": the two look identical in the fields below, and the advice for each is the
-            // opposite of the other's.
+        // The distinction that decides whether a rule is even writable, so it is the one thing
+        // readable at a glance. A failed read gets its own state rather than being folded into
+        // "no name": the two look identical in the fields below, and the advice for each is the
+        // opposite of the other's.
+        val pill: @Composable () -> Unit = {
             when {
                 peek.readFailed ->
                     LivePill(stringResource(R.string.inspector_pill_read_failed), ok = false)
@@ -154,6 +163,34 @@ private fun PeekCard(peek: MessageInfo, showTitle: Boolean) {
                     LivePill(stringResource(R.string.inspector_pill_name_found), ok = true)
                 else ->
                     LivePill(stringResource(R.string.inspector_pill_no_name), ok = false)
+            }
+        }
+        if (largeFont()) {
+            // stacked: beside the pill the package wrapped one letter to a line at a large font
+            Text(peek.pkg, style = MaterialTheme.typography.titleSmall)
+            pill()
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // the package is bounded so a long one wraps instead of squeezing the pill out of the row
+                Text(
+                    peek.pkg,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                pill()
+            }
+        }
+        // The decision comes first: it is the answer, and the fields below are the reasons for it.
+        if (decision != null) {
+            val strong = MaterialTheme.colorScheme.onSurface
+            if (onAddRule != null) {
+                CaptionAction(decision, stringResource(R.string.rules_add), textColor = strong, onClick = onAddRule)
+            } else {
+                Caption(decision, color = strong)
             }
         }
         // Stated before the fields rather than after them, because it changes how every line below
@@ -189,6 +226,54 @@ private fun PeekCard(peek: MessageInfo, showTitle: Boolean) {
 }
 
 /**
+ * What HiLight decided, as one line. Null where no decision was recorded, and for a group summary,
+ * which the card already explains in its own line.
+ *
+ * A matched rule is named by its kind, never by its label: see [PeekOutcome].
+ */
+@Composable
+private fun outcomeLine(outcome: PeekOutcome?): String? {
+    outcome ?: return null
+    val kind = outcome.rule?.let {
+        stringResource(
+            when (it) {
+                RuleKind.CHAT -> R.string.inspector_rule_chat
+                RuleKind.PHRASE -> R.string.inspector_rule_keyword
+                RuleKind.APP -> R.string.inspector_rule_app
+                RuleKind.ANY_APP -> R.string.inspector_rule_any_app
+            }
+        )
+    }
+    val blockedBy = when (outcome.verdict) {
+        PeekVerdict.HILIGHT_OFF -> R.string.inspector_reason_off
+        PeekVerdict.SCREEN_ON -> R.string.suppression_screen_on
+        PeekVerdict.NOT_FACE_DOWN -> R.string.suppression_not_face_down
+        PeekVerdict.DO_NOT_DISTURB -> R.string.inspector_reason_dnd
+        PeekVerdict.QUIET_HOURS -> R.string.suppression_quiet_hours
+        PeekVerdict.POWER_SAVER -> R.string.suppression_power_saver
+        PeekVerdict.LOW_BATTERY -> R.string.suppression_low_battery
+        PeekVerdict.SILENT -> R.string.inspector_reason_silent
+        PeekVerdict.GONE -> R.string.inspector_reason_gone
+        else -> null
+    }
+    return when {
+        blockedBy != null ->
+            kind?.let { stringResource(R.string.inspector_result_blocked, it, stringResource(blockedBy)) }
+        outcome.verdict == PeekVerdict.REQUESTED ->
+            kind?.let { stringResource(R.string.inspector_result_requested, it) }
+        else -> when (outcome.verdict) {
+            PeekVerdict.RULE_OFF -> R.string.inspector_result_rule_off
+            PeekVerdict.PHRASE_MISSING -> R.string.inspector_result_keyword
+            PeekVerdict.APP_EXCLUDED -> R.string.inspector_result_excluded
+            PeekVerdict.NO_RULE -> R.string.inspector_result_no_rule
+            PeekVerdict.UPDATE -> R.string.inspector_result_update
+            PeekVerdict.ONGOING -> R.string.inspector_result_ongoing
+            else -> null
+        }?.let { stringResource(it) }
+    }
+}
+
+/**
  * One `label: value` line, where a field the app left empty is worth stating — since its absence is
  * usually the whole answer.
  *
@@ -213,10 +298,19 @@ private fun Field(@StringRes line: Int, value: String?) {
  * literals. [note] is the exception: it is prose, so it arrives already resolved from
  * `R.string.inspector_export_note` rather than being read from resources here, which keeps this a
  * plain function over data that a unit test can call without a Context.
+ *
+ * [outcomes] runs beside [peeks], one decision per notification. It is exported as two fixed codes,
+ * the decision and the kind of rule, and never as a rule's name, chat or phrase.
  */
-fun peeksToJson(peeks: List<MessageInfo>, note: String, includeTitles: Boolean = false): String {
+fun peeksToJson(
+    peeks: List<MessageInfo>,
+    note: String,
+    includeTitles: Boolean = false,
+    outcomes: List<PeekOutcome?> = emptyList(),
+): String {
     val array = JSONArray()
-    peeks.forEach { peek ->
+    peeks.forEachIndexed { index, peek ->
+        val outcome = outcomes.getOrNull(index)
         array.put(
             JSONObject().apply {
                 put("pkg", peek.pkg)
@@ -242,6 +336,8 @@ fun peeksToJson(peeks: List<MessageInfo>, note: String, includeTitles: Boolean =
                 put("readFailed", peek.readFailed)
                 put("messageStampMs", peek.messageStampMs)
                 put("postTimeMs", peek.postTimeMs)
+                put("result", outcome?.verdict?.code ?: JSONObject.NULL)
+                put("rule", outcome?.rule?.code ?: JSONObject.NULL)
             }
         )
     }
@@ -253,6 +349,9 @@ fun peeksToJson(peeks: List<MessageInfo>, note: String, includeTitles: Boolean =
 }
 
 internal const val HIDDEN_TITLE = "(hidden)"
+
+private fun exportJson(peeks: List<Peek>, note: String, includeTitles: Boolean): String =
+    peeksToJson(peeks.map { it.info }, note, includeTitles, peeks.map { it.outcome })
 
 private fun copyJson(ctx: Context, text: String) {
     // the clip label is an identifier the clipboard keys on rather than prose, so it is not a string

@@ -24,7 +24,7 @@
 
     <!-- Shown at the top of the dialog, and passed into inspector_export_note so the same promise
          travels with the exported data. Changing one changes both, which is the point. -->
-    <string name="inspector_privacy_note">Names, ids and structure only. Message text is never exported; titles can contain it, so they stay hidden unless you show them.</string>
+    <string name="inspector_privacy_note">Names, ids, structure and HiLight\'s decision only. Message text is never exported; titles can contain it, so they stay hidden unless you show them.</string>
 
     <!-- How many notifications are listed. Two forms rather than a plural, because the singular
          drops the count and the ordering clause entirely. %1$d is the number of notifications. -->
@@ -89,5 +89,27 @@
 
     <string name="inspector_show_titles">Show titles</string>
     <string name="inspector_hidden">hidden</string>
+
+    <!-- What HiLight decided for the notification: the first line of its card. It is the decision,
+         never what the LEDs did, which HiLight cannot see, so the best outcome is "light requested".
+         The rule is named by its kind only (%1$s, one of inspector_rule_*): a rule's own name can be
+         a contact's, and this screen is made to be shared. %2$s is one of suppression_* in
+         strings_common.xml or inspector_reason_* below, a short reason with no full stop. -->
+    <string name="inspector_result_requested">%1$s matched. Light requested.</string>
+    <string name="inspector_result_blocked">%1$s matched. No light: %2$s.</string>
+    <string name="inspector_rule_chat">Chat rule</string>
+    <string name="inspector_rule_keyword">Keyword rule</string>
+    <string name="inspector_rule_app">App rule</string>
+    <string name="inspector_rule_any_app">Any app rule</string>
+    <string name="inspector_reason_off">HiLight is off</string>
+    <string name="inspector_reason_dnd">Do Not Disturb</string>
+    <string name="inspector_reason_silent">silent notification</string>
+    <string name="inspector_reason_gone">removed or replaced first</string>
+    <string name="inspector_result_rule_off">No light: a matching rule is off.</string>
+    <string name="inspector_result_keyword">No light: the rule\'s keyword is missing.</string>
+    <string name="inspector_result_excluded">No light: the Any app rule excludes this app.</string>
+    <string name="inspector_result_no_rule">No rule matches.</string>
+    <string name="inspector_result_update">Update of an earlier notification, skipped.</string>
+    <string name="inspector_result_ongoing">Ongoing notification, which HiLight ignores.</string>
 
 </resources>

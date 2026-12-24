@@ -417,7 +417,16 @@ object ConversationMatch {
      * The strength is what makes "why didn't my rule fire?" answerable from a log line, and it is the
      * reason [MatchStrength] carries entries for the two non-conversation outcomes as well.
      */
-    fun resolveWith(rules: List<AppRule>, info: MessageInfo): Pair<AppRule, MatchStrength>? {
+    fun resolveWith(rules: List<AppRule>, info: MessageInfo): Pair<AppRule, MatchStrength>? =
+        winner(rules, info)?.takeUnless { (rule, _) -> rule.ignoreSilent && info.isSilent }
+
+    /**
+     * The rule the ladder picks for [info], before asking whether a silent notification may light it.
+     *
+     * Silence is asked last and of the winner alone: a chat rule that ignores silent notifications
+     * keeps the app rule below it quiet too. The inspector reads this to say so.
+     */
+    internal fun winner(rules: List<AppRule>, info: MessageInfo): Pair<AppRule, MatchStrength>? {
         if (info.isGroupSummary) return null
         // A rule whose text condition this notification doesn't meet takes no part at all.
         // In the order the Rules screen shows them, grouped by app, so "the top one wins" is the
@@ -427,9 +436,6 @@ object ConversationMatch {
                 !(it.isCatchAll && info.pkg in it.excludedPackages) &&
                 matchesRuleKeyword(it, info)
         }
-        fun accepted(rule: AppRule, strength: MatchStrength): Pair<AppRule, MatchStrength>? =
-            if (rule.ignoreSilent && info.isSilent) null else rule to strength
-
         // A conversation rule on the catch-all package means "this person, in whichever app they
         // reach me" — worth having, since the same person turns up on WhatsApp and on SMS. A rule
         // naming the app beats it when both match, hence the package-exact tie-breaker.
@@ -439,23 +445,23 @@ object ConversationMatch {
                 strength(rule, info)?.let { s -> Triple(rule, s, if (rule.pkg == info.pkg) 1 else 0) }
             }
             .maxWithOrNull(compareBy({ it.second.score }, { it.third }))
-        if (best != null) return accepted(best.first, best.second)
+        if (best != null) return best.first to best.second
 
         // Text rules next, for this app or for Any app alike, the top one winning: the order the
         // editor states ("chat rules, then text rules, then the app rule"). An "Any app, contains
         // URGENT" rule used to count as a catch-all and lose to the app's own rule (FAIL-9).
         candidates.firstOrNull {
             !it.isConversationRule && it.keyword.isNotBlank() && (it.pkg == info.pkg || it.isCatchAll)
-        }?.let { return accepted(it, if (it.isCatchAll) MatchStrength.CATCH_ALL else MatchStrength.APP) }
+        }?.let { return it to (if (it.isCatchAll) MatchStrength.CATCH_ALL else MatchStrength.APP) }
 
         candidates.firstOrNull { it.pkg == info.pkg && !it.isConversationRule }
-            ?.let { return accepted(it, MatchStrength.APP) }
+            ?.let { return it to MatchStrength.APP }
 
         // Note that a catch-all rule still fires for everything this app's conversation rules did not
         // match. That is intended — the catch-all is the "everything else" colour — but it does make a
         // per-chat rule look as though it fires for everyone until the catch-all is turned off.
         return candidates.firstOrNull { it.isCatchAll && !it.isConversationRule }
-            ?.let { accepted(it, MatchStrength.CATCH_ALL) }
+            ?.let { it to MatchStrength.CATCH_ALL }
     }
 
     /**

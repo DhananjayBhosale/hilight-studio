@@ -19,7 +19,7 @@ class InspectorPrivacyTest {
         val rig = ListenerRig(code)
         rig.post(1, mail.pkg, "code 1234", 1_000)
         assertEquals("the rule still reads it", "code", rig.flashing)
-        assertEquals(listOf<String?>(null), rig.store.recentPeeks.value.map { it.text })
+        assertEquals(listOf<String?>(null), rig.store.recentPeeks.value.map { it.info.text })
     }
 
     @Test fun `its list survives a reconnect but not a withdrawn permission`() {

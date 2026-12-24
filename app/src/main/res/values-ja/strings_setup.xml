@@ -166,8 +166,8 @@
     <string name="setup_notif_body">どのアプリから通知が届いたかをルールが判別できるようになります。</string>
     <!-- "Open notification access" -->
     <string name="setup_open_notif_access">通知へのアクセスを開く</string>
-    <!-- "Shows what HiLight reads from each notification. No message text." -->
-    <string name="setup_inspector_body">各通知から HiLight が読み取る内容を、本文なしで表示します。</string>
+    <!-- "Shows what HiLight reads from each notification and what it decided, without message text." -->
+    <string name="setup_inspector_body">各通知から HiLight が読み取る内容と判定を、本文なしで表示します。</string>
     <!-- "Notification inspector" -->
     <string name="setup_inspector_button">通知インスペクター</string>
 

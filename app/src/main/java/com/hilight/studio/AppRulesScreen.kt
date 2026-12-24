@@ -207,6 +207,20 @@ fun AppRulesScreen(store: Store) {
         conversations.mapTo(mutableSetOf()) { it.pkg }
     }
 
+    // The inspector's "Add app rule" lands here: it names the app, and this tab owns the editor.
+    // An editor that is already open keeps its draft; the request waits until it closes.
+    val ruleRequest by store.ruleRequest.collectAsStateWithLifecycle()
+    val editorFree = editing == null
+    LaunchedEffect(ruleRequest, editorFree) {
+        val pkg = ruleRequest ?: return@LaunchedEffect
+        if (!editorFree) return@LaunchedEffect
+        store.requestRuleFor(null)
+        val label = runCatching {
+            ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+        editing = ruleForNotification(pkg, label, rules)
+    }
+
     val startWholeAppRule: (InstalledApp) -> Unit = { app ->
         val draft = nextWholeAppRule(app.pkg, app.label, rules)
         if (draft == null) {
@@ -453,6 +467,7 @@ fun AppRulesScreen(store: Store) {
                     conversationKey = ref.key,
                     conversationName = ref.name,
                     conversationIsGroup = ref.isGroup,
+                    color = nextRuleColour(rules),
                 )
                 // A chat that already has a rule opens that rule instead of a blank one. Both share
                 // an id, so saving the blank one would overwrite the colour already chosen for them.

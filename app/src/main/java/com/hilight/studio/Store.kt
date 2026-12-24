@@ -631,8 +631,14 @@ class Store private constructor(private val app: Context) {
      * Losing the list whenever the listener restarts is the right trade: it only exists to answer "why
      * didn't my rule fire?" about a notification that just arrived.
      */
-    private val _recentPeeks = MutableStateFlow<List<MessageInfo>>(emptyList())
-    val recentPeeks: StateFlow<List<MessageInfo>> = _recentPeeks.asStateFlow()
+    private val _recentPeeks = MutableStateFlow<List<Peek>>(emptyList())
+    val recentPeeks: StateFlow<List<Peek>> = _recentPeeks.asStateFlow()
+    private val peekIds = java.util.concurrent.atomic.AtomicLong()
+
+    /** The app the inspector asked for a rule for; the Apps tab opens its editor and clears this. */
+    private val _ruleRequest = MutableStateFlow<String?>(null)
+    val ruleRequest: StateFlow<String?> = _ruleRequest.asStateFlow()
+    fun requestRuleFor(pkg: String?) { _ruleRequest.value = pkg }
 
     /**
      * When each rule last matched, keyed by [AppRule.id].
@@ -1509,9 +1515,24 @@ class Store private constructor(private val app: Context) {
      * Called for every notification, including the ones no rule wanted — a peek that matched nothing
      * is the interesting one when the user is asking why their rule stayed quiet.
      */
-    fun notePeek(info: MessageInfo) {
+    fun notePeek(info: MessageInfo): Long {
+        val id = peekIds.incrementAndGet()
         onMain {
-            _recentPeeks.value = (listOf(info.copy(text = null)) + _recentPeeks.value).take(MAX_PEEKS)
+            _recentPeeks.value = (listOf(Peek(id, info.copy(text = null))) + _recentPeeks.value).take(MAX_PEEKS)
+        }
+        return id
+    }
+
+    /**
+     * Records what HiLight decided for the arrival [notePeek] named [peek].
+     *
+     * Queued like the peek itself, so it lands after it. An arrival that has left the list, or a
+     * list emptied because notification access went, takes no late answer.
+     */
+    fun notePeekOutcome(peek: Long, outcome: PeekOutcome) {
+        if (peek == 0L) return
+        onMain {
+            _recentPeeks.value = _recentPeeks.value.map { if (it.id == peek) it.copy(outcome = outcome) else it }
         }
     }
 
@@ -1697,7 +1718,7 @@ class Store private constructor(private val app: Context) {
     fun pushCurrent(arm: Boolean = true) = send(arm = arm)
 
     /** Fires a one-shot alert, then falls back to the override/ambient layer. */
-    fun fireAlert(rule: AppRule, owner: String? = null) {
+    fun fireAlert(rule: AppRule, owner: String? = null, peek: Long = 0L) {
         // The notification listener calls this from its own thread, while the alert slot below, its
         // expiry callback and every other push are main-thread state. Hopping once here keeps the top
         // layer single-threaded instead of trusting two threads not to interleave over it — an alert
@@ -1705,20 +1726,13 @@ class Store private constructor(private val app: Context) {
         // stuck on. The bridge write this ends in already happens on main for every slider the user
         // moves, so it is not a new cost.
         if (Looper.myLooper() != main.looper) {
-            main.post { runCatching { fireAlert(rule, owner) }.onFailure { Log.w(TAG, "alert failed", it) } }
+            main.post { runCatching { fireAlert(rule, owner, peek) }.onFailure { Log.w(TAG, "alert failed", it) } }
             return
         }
-        if (!_enabled.value) return
-        if (rule.onlyWhenScreenOff && screenOn()) return
-        if (_respectDnd.value && deviceSignals.shouldSuppressForDnd) return
-        // NotificationTrigger checks this before posting here, and main checks again because the
-        // phone can be lifted during that hop. Unknown or stale sensor state always fails closed.
-        if (rule.onlyWhenFaceDown && !isFaceDownNow()) return
-        // Quiet hours and the battery rules silence a flash; the global "only while the screen is
-        // off" switch does not. That switch governs the always-on look, and letting it block here
-        // killed every per-app colour for as long as the screen was on. Per-rule
-        // AppRule.onlyWhenScreenOff is how a rule asks to flash only on a dark screen.
-        if (guardState().alertSuppression() != null) return
+        // The inspector is told here, where the alert is refused or taken, so it cannot say one
+        // thing while this does another.
+        alertBlock(rule)?.let { notePeekOutcome(peek, PeekOutcome(it, RuleKind.of(rule))); return }
+        notePeekOutcome(peek, PeekOutcome(PeekVerdict.REQUESTED, RuleKind.of(rule)))
         holdAlert(
             alert = Bridge.lookAlertJson(
                 id = Bridge.nextAlertId(),
@@ -1735,6 +1749,21 @@ class Store private constructor(private val app: Context) {
             owner = owner,
             ruleId = rule.id,
         )
+    }
+
+    /** Why [rule]'s alert may not start right now, or null if it may. */
+    private fun alertBlock(rule: AppRule): PeekVerdict? {
+        if (!_enabled.value) return PeekVerdict.HILIGHT_OFF
+        if (rule.onlyWhenScreenOff && screenOn()) return PeekVerdict.SCREEN_ON
+        if (_respectDnd.value && deviceSignals.shouldSuppressForDnd) return PeekVerdict.DO_NOT_DISTURB
+        // NotificationTrigger checks this before posting here, and main checks again because the
+        // phone can be lifted during that hop. Unknown or stale sensor state always fails closed.
+        if (rule.onlyWhenFaceDown && !isFaceDownNow()) return PeekVerdict.NOT_FACE_DOWN
+        // Quiet hours and the battery rules silence a flash; the global "only while the screen is
+        // off" switch does not. That switch governs the always-on look, and letting it block here
+        // killed every per-app colour for as long as the screen was on. Per-rule
+        // AppRule.onlyWhenScreenOff is how a rule asks to flash only on a dark screen.
+        return guardState().alertSuppression()?.asVerdict()
     }
 
     /**
