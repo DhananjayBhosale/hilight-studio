@@ -10,6 +10,7 @@ class DeviceSignalsTest {
         assertFalse(settings.chargingEnabled)
         assertFalse(settings.dndEnabled)
         assertFalse(settings.callsEnabled)
+        assertFalse(settings.lowBatteryEnabled)
         assertFalse(settings.chargingGauge)
         assertEquals(Pattern.BLINK, settings.chargingPattern)
     }
@@ -252,4 +253,39 @@ class DeviceSignalsTest {
         assertTrue(dndBlocksSignals(unknown) { throw SecurityException("no service") })
     }
 
+
+    @Test fun lowBatteryWarnsOnceOnTheWayDownAndAgainAfterACharge() {
+        val events = LowBatteryEvents()
+        assertFalse("already low when HiLight starts", events.due(false, 12, 15))
+        assertFalse(events.due(true, 40, 15))
+        assertFalse(events.due(false, 16, 15))
+        assertTrue(events.due(false, 15, 15))
+        assertTrue("held back by a guard, so still due", events.due(false, 14, 15))
+        events.shown()
+        assertFalse(events.due(false, 13, 15))
+        assertFalse(events.due(true, 60, 15))
+        assertFalse("no warning on the charger", events.due(true, 15, 15))
+        assertTrue(events.due(false, 15, 15))
+        assertFalse("no level, no warning", events.due(false, -1, 15))
+        events.reset()
+        assertFalse(events.due(false, 10, 15))
+    }
+
+    @Test fun lowBatteryWarningShowsThroughTheTwoBatteryPausesAndNothingElse() {
+        val low = GuardState(batteryPct = 9, powerSaveMode = true)
+        assertEquals(Suppression.POWER_SAVER, low.outputSuppression(true, AlertSource.NOTIFICATION))
+        assertNull(low.outputSuppression(true, AlertSource.NOTIFICATION, batteryWarning = true))
+        assertNull(low.forBatteryWarning().alertSuppression())
+        val quiet = low.copy(quietEnabled = true, inQuietWindow = true)
+        assertEquals(Suppression.QUIET_HOURS, quiet.outputSuppression(true, AlertSource.NOTIFICATION, batteryWarning = true))
+        val faceUp = low.copy(faceDownOnly = true, faceDown = false)
+        assertEquals(Suppression.NOT_FACE_DOWN, faceUp.outputSuppression(true, AlertSource.NOTIFICATION, batteryWarning = true))
+        // Once the warning has ended, the pauses hold the always-on look again.
+        assertEquals(Suppression.POWER_SAVER, low.outputSuppression(false, null, batteryWarning = false))
+    }
+
+    @Test fun lowBatteryWarningIsThreeRedBlinks() {
+        assertEquals(Ambient(pattern = Pattern.BLINK, color = 0xFFFF0000.toInt(), speedMs = 600), lowBatteryLook)
+        assertEquals(3 * lowBatteryLook.speedMs, DeviceSignals.LOW_BATTERY_DURATION_MS)
+    }
 }

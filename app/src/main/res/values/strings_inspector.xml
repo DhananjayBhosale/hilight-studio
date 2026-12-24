@@ -110,6 +110,5 @@
     <string name="inspector_result_excluded">No light: the Any app rule excludes this app.</string>
     <string name="inspector_result_no_rule">No rule matches.</string>
     <string name="inspector_result_update">Update of an earlier notification, skipped.</string>
-    <string name="inspector_result_ongoing">Ongoing notification, which HiLight ignores.</string>
 
 </resources>

@@ -74,6 +74,8 @@ internal data class OutputInputs(
     val dim: Float,
     val privacyRules: List<PrivacyRule>,
     val nowElapsed: Long,
+    /** The alert is the low-battery warning, which the two battery pauses do not hold back. */
+    val alertIsBatteryWarning: Boolean = false,
 )
 
 /**
@@ -132,6 +134,7 @@ internal fun planOutput(inputs: OutputInputs): OutputPlan {
     val blocked = guards.outputSuppression(
         hasTransientAlert = transientShowing,
         activeAlertSource = inputs.alertSource.takeIf { transientShowing },
+        batteryWarning = transientShowing && inputs.alertIsBatteryWarning,
     )
     return OutputPlan(
         inputs = inputs,

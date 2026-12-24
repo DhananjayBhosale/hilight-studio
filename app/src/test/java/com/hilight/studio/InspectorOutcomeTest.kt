@@ -83,10 +83,11 @@ class InspectorOutcomeTest {
         assertEquals(listOf(alone(PeekVerdict.UPDATE), matched(PeekVerdict.REQUESTED)), rig.outcomes)
     }
 
-    @Test fun `an ongoing notification reads ongoing`() {
+    @Test fun `an ongoing notification stays out of the inspector`() {
         val rig = ListenerRig(mail)
-        rig.post(1, mail.pkg, "backing up", 1_000, ongoing = true)
-        assertEquals(listOf(alone(PeekVerdict.ONGOING)), rig.outcomes)
+        rig.post(1, mail.pkg, "hello", 1_000)
+        repeat(3) { rig.post(2, mail.pkg, "backing up $it", 2_000L + it, ongoing = true) }
+        assertEquals(listOf(matched(PeekVerdict.REQUESTED)), rig.outcomes)
     }
 
     @Test fun `an alert that lost its turn while its icon colour was read says so`() {
@@ -127,7 +128,7 @@ class InspectorOutcomeTest {
         val full = rig.store.recentPeeks.value
         assertEquals(30, full.size)
         assertFalse("the oldest entry has left", full.any { it.id == first })
-        rig.store.notePeekOutcome(first, alone(PeekVerdict.ONGOING))
+        rig.store.notePeekOutcome(first, alone(PeekVerdict.GROUP_SUMMARY))
         rig.idle()
         assertEquals(full, rig.store.recentPeeks.value)
     }

@@ -86,6 +86,14 @@ fun DeviceSignalsSection(store: Store, accessNeeded: Boolean, onOpenAccess: () -
                 steps = 9,
             ) { stringResource(R.string.common_percent, it.roundToInt()) }
         }
+        ToggleRow(
+            stringResource(R.string.device_signals_low_battery), settings.lowBatteryEnabled,
+            trailing = {
+                test(DeviceSignals.OWNER_LOW_BATTERY, DeviceSignals.LOW_BATTERY_DURATION_MS) { lowBatteryLook }
+            },
+        ) {
+            store.deviceSignals.updateSettings { s -> s.copy(lowBatteryEnabled = it) }
+        }
         Unfold(
             open = settings.dndEnabled,
             control = {

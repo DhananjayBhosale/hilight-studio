@@ -134,14 +134,16 @@ class NotificationTrigger : NotificationListenerService() {
         updateIncomingCall(sbn)
         if (store.deviceSignals.settings.value.callsEnabled && incoming(sbn)) return
         val info = readMessage(sbn)
-        val peek = store.notePeek(info)
+        // Music, a timer or a call service repeats its ongoing notification many times a minute and
+        // never lights, so it stays out of the inspector: there it pushed the real arrivals off the list.
+        val peek = if (info.isOngoing) 0L else store.notePeek(info)
         fun decided(verdict: PeekVerdict, rule: AppRule? = null) =
             store.notePeekOutcome(peek, PeekOutcome(verdict, rule?.let { RuleKind.of(it) }))
         store.noteConversation(info)
 
         // The app's own "3 new messages" wrapper, and media/progress notifications that repeat a lot.
         if (info.isGroupSummary || info.isOngoing) {
-            decided(if (info.isGroupSummary) PeekVerdict.GROUP_SUMMARY else PeekVerdict.ONGOING)
+            if (info.isGroupSummary) decided(PeekVerdict.GROUP_SUMMARY)
             reminders.remove(sbn.key)
             return
         }

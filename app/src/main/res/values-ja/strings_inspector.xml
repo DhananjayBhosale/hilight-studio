@@ -152,6 +152,5 @@
     <!-- "Update of an earlier notification, skipped." -->
     <string name="inspector_result_update">以前の通知の更新なので、スキップしました。</string>
     <!-- "Ongoing notification, which HiLight ignores." -->
-    <string name="inspector_result_ongoing">継続中の通知のため、HiLight は無視しました。</string>
 
 </resources>

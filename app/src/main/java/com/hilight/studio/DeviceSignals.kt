@@ -28,6 +28,7 @@ data class DeviceSignalSettings(
     val callsEnabled: Boolean = false,
     val callColor: Int = 0xFF00E676.toInt(),
     val callPattern: Pattern = Pattern.PULSE,
+    val lowBatteryEnabled: Boolean = false,
 )
 
 /** Single-color effects and rainbow need no extra palette or per-LED editor. */
@@ -110,6 +111,28 @@ internal fun chargingLook(settings: DeviceSignalSettings, percent: Int): Ambient
 internal fun dndSignalLook(settings: DeviceSignalSettings): Ambient =
     Ambient(pattern = Pattern.PULSE, color = settings.dndColor, speedMs = 1000)
 
+/** Three red blinks. */
+internal val lowBatteryLook = Ambient(pattern = Pattern.BLINK, color = 0xFFFF0000.toInt(), speedMs = 600)
+
+internal const val LOW_BATTERY_PERCENT = 15
+
+/**
+ * One warning each time an unplugged phone runs down to the low level. A phone that is already low
+ * when HiLight starts gets none, and a warning the guards held back stays due until it has shown.
+ */
+internal class LowBatteryEvents {
+    private var armed = false
+
+    fun due(plugged: Boolean, percent: Int, low: Int): Boolean {
+        if (percent !in 0..100) return false
+        if (percent > low) { armed = true; return false }
+        return armed && !plugged
+    }
+
+    fun shown() { armed = false }
+    fun reset() { armed = false }
+}
+
 /** Do Not Disturb and calls reach HiLight only through its notification listener. */
 internal fun DeviceSignalSettings.needsNotificationAccess(hasAccess: Boolean): Boolean =
     !hasAccess && (dndEnabled || callsEnabled)
@@ -184,6 +207,7 @@ class DeviceSignals(
         callsEnabled = prefs.getBoolean("signals.callsEnabled", false),
         callColor = prefs.getInt("signals.callColor", 0xFF00E676.toInt()),
         callPattern = callPatternOf(prefs.getString("signals.callPattern", null)),
+        lowBatteryEnabled = prefs.getBoolean("signals.lowBatteryEnabled", false),
     ))
     val settings: StateFlow<DeviceSignalSettings> = mutableSettings.asStateFlow()
     private var masterEnabled = false
@@ -231,6 +255,17 @@ class DeviceSignals(
         }
     }
 
+    private val lowBattery = LowBatteryEvents()
+    private var lowBatteryRegistered = false
+    private val lowBatteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_BATTERY_CHANGED) return
+            val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            if (lowBattery.due(plugged, percentOf(intent), LOW_BATTERY_PERCENT) &&
+                show(OWNER_LOW_BATTERY, lowBatteryLook, LOW_BATTERY_DURATION_MS)) lowBattery.shown()
+        }
+    }
+
     /** The phone's battery level now, for a Test; 100 when Android does not say. */
     fun currentBatteryPercent(): Int =
         app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -265,11 +300,13 @@ class DeviceSignals(
             .putBoolean("signals.callsEnabled", next.callsEnabled)
             .putInt("signals.callColor", next.callColor)
             .putString("signals.callPattern", next.callPattern.key)
+            .putBoolean("signals.lowBatteryEnabled", next.lowBatteryEnabled)
             .apply()
         mutableSettings.value = next
         if (!next.dndEnabled) cancel(OWNER_DND)
         if (!next.callsEnabled) cancel(OWNER_CALL)
         syncBatteryRegistration()
+        syncLowBatteryRegistration()
         if (old.chargingColor != next.chargingColor || old.chargedColor != next.chargedColor ||
             old.fullPercent != next.fullPercent || old.chargingGauge != next.chargingGauge ||
             old.chargingPattern != next.chargingPattern ||
@@ -286,6 +323,7 @@ class DeviceSignals(
     fun setMasterEnabled(enabled: Boolean) {
         masterEnabled = enabled
         syncBatteryRegistration()
+        syncLowBatteryRegistration()
         if (!enabled) {
             cancel(OWNER_DND)
             cancel(OWNER_CALL)
@@ -318,6 +356,19 @@ class DeviceSignals(
         }
     }
 
+    private fun syncLowBatteryRegistration() {
+        val wanted = masterEnabled && settings.value.lowBatteryEnabled
+        if (wanted == lowBatteryRegistered) return
+        lowBatteryRegistered = wanted
+        if (wanted) {
+            app.registerReceiver(lowBatteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            app.unregisterReceiver(lowBatteryReceiver)
+            lowBattery.reset()
+            cancel(OWNER_LOW_BATTERY)
+        }
+    }
+
     private fun stopCharging() {
         handler.removeCallbacks(pulse)
         pulseScheduled = false
@@ -328,7 +379,11 @@ class DeviceSignals(
         const val OWNER_CHARGING = "device-signal:charging"
         const val OWNER_DND = "device-signal:dnd"
         const val OWNER_CALL = "device-signal:call"
+        const val OWNER_LOW_BATTERY = "device-signal:low-battery"
         const val SIGNAL_DURATION_MS = 2000
+
+        /** Three blinks of [lowBatteryLook]. */
+        const val LOW_BATTERY_DURATION_MS = 1800
 
         /** One stretch of the call light, which a ringing call renews every 2 seconds. */
         const val CALL_DURATION_MS = 2500

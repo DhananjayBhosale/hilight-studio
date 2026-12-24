@@ -117,15 +117,25 @@ internal fun Suppression.settingsSection(): SettingsSuppressionSection = when (t
         SettingsSuppressionSection.PAUSE
 }
 
-/** Manual finite previews bypass only the face-down gate; every power/safety guard still applies. */
+/**
+ * The low-battery warning is about the battery, so Battery Saver and the low-battery pause do not
+ * hold it back: with either on it could never show. Every other guard still applies to it.
+ */
+internal fun GuardState.forBatteryWarning(): GuardState = copy(saverGuard = false, batteryGuard = false)
+
+/**
+ * Manual finite previews bypass only the face-down gate; every power/safety guard still applies.
+ * The low-battery warning ([batteryWarning]) bypasses only the two battery pauses.
+ */
 internal fun GuardState.outputSuppression(
     hasTransientAlert: Boolean,
     activeAlertSource: AlertSource?,
+    batteryWarning: Boolean = false,
 ): Suppression? {
-    val effective = if (activeAlertSource == AlertSource.PREVIEW) {
-        copy(faceDownOnly = false)
-    } else {
-        this
+    val effective = when {
+        activeAlertSource == AlertSource.PREVIEW -> copy(faceDownOnly = false)
+        batteryWarning -> forBatteryWarning()
+        else -> this
     }
     return if (hasTransientAlert) effective.alertSuppression() else effective.suppression()
 }

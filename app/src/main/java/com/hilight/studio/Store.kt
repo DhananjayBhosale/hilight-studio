@@ -791,6 +791,7 @@ class Store private constructor(private val app: Context) {
         dim = dimFactor(),
         privacyRules = _privacyRules.value,
         nowElapsed = nowElapsed,
+        alertIsBatteryWarning = activeAlertOwner == DeviceSignals.OWNER_LOW_BATTERY,
     )
 
     /**
@@ -1893,7 +1894,8 @@ class Store private constructor(private val app: Context) {
     }
 
     internal fun showDeviceSignal(owner: String, look: Ambient, durationMs: Int): Boolean {
-        if (!_enabled.value || guardState().alertSuppression() != null) return false
+        val guards = guardState().let { if (owner == DeviceSignals.OWNER_LOW_BATTERY) it.forBatteryWarning() else it }
+        if (!_enabled.value || guards.alertSuppression() != null) return false
         if (owner != DeviceSignals.OWNER_DND && _respectDnd.value && deviceSignals.shouldSuppressForDnd) return false
         // Background indicators must not cut short a message or a deliberate preview.
         if (alertShowing() && activeAlertOwner != owner) return false

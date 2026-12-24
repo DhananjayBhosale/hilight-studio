@@ -11,6 +11,7 @@
     <string name="device_signals_charging_by_level">電池残量に合わせて色を変える</string>
     <string name="device_signals_charged_color">充電完了時の色</string>
     <string name="device_signals_charged_level">充電完了とする残量</string>
+    <string name="device_signals_low_battery">電池残量低下の通知</string>
     <string name="device_signals_dnd">サイレントモード開始時の通知</string>
     <string name="device_signals_dnd_description">サイレントモードがオンになると2秒間点灯します。</string>
     <string name="device_signals_calls">着信の通知</string>

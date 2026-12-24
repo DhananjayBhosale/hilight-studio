@@ -267,7 +267,6 @@ private fun outcomeLine(outcome: PeekOutcome?): String? {
             PeekVerdict.APP_EXCLUDED -> R.string.inspector_result_excluded
             PeekVerdict.NO_RULE -> R.string.inspector_result_no_rule
             PeekVerdict.UPDATE -> R.string.inspector_result_update
-            PeekVerdict.ONGOING -> R.string.inspector_result_ongoing
             else -> null
         }?.let { stringResource(it) }
     }

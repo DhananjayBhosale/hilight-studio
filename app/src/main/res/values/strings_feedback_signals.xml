@@ -11,6 +11,7 @@
     <string name="device_signals_charging_by_level">Colour follows battery level</string>
     <string name="device_signals_charged_color">Charged colour</string>
     <string name="device_signals_charged_level">Charged level</string>
+    <string name="device_signals_low_battery">Low battery warning</string>
     <string name="device_signals_dnd">DND activation signal</string>
     <string name="device_signals_dnd_description">Pulses for 2 seconds when Do Not Disturb turns on.</string>
     <string name="device_signals_calls">Incoming call signal</string>

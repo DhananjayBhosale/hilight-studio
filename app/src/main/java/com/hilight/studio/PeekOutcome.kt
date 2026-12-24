@@ -40,7 +40,6 @@ enum class PeekVerdict(val code: String) {
     NO_RULE("no_rule"),
     /** A re-post with nothing new in it, or an update of an only-alert-once notification. */
     UPDATE("update_skipped"),
-    ONGOING("ongoing"),
     GROUP_SUMMARY("group_summary"),
 }
 
