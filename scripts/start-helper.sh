@@ -9,7 +9,7 @@ PKG="com.hilight.studio"
 ADB="${ADB:-adb}"
 
 APK="$($ADB shell pm path $PKG | head -1 | tr -d '\r' | cut -d: -f2)"
-[ -n "$APK" ] || { echo "$PKG is not installed — run ./gradlew :app:installDebug first"; exit 1; }
+[ -n "$APK" ] || { echo "$PKG is not installed — run ./gradlew :app:installGithubDebug first"; exit 1; }
 
 INSTANCE="adb-$("$ADB" shell cat /proc/sys/kernel/random/uuid | tr -d '\r\n')"
 [ "$INSTANCE" != "adb-" ] || { echo "could not create a renderer instance ID"; exit 1; }

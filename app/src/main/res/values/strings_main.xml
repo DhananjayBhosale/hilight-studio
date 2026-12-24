@@ -5,7 +5,6 @@
     <!-- Top bar. %1$d is the number of LEDs the renderer reported, %2$s how it is reached. -->
     <string name="main_connected_pill">%1$d LEDs · %2$s</string>
     <string name="main_not_connected">not connected</string>
-    <string name="main_logo_description">HiLight Studio logo</string>
 
     <!-- Spoken descriptions of the device illustration. Never seen, only read aloud, so they are
          written as sentences rather than as labels. %1$s is the model, %2$s what it is doing. -->

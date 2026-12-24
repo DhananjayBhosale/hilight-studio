@@ -22,6 +22,8 @@ object Bridge {
 
     private const val TAG = "HiLightBridge"
     const val DIR_NAME = "hilight"
+    /** The ADB setup command's folder: the first user's, and this edition's own package. */
+    val DEVICE_DIR = "/storage/emulated/0/Android/data/${BuildConfig.APPLICATION_ID}/files/hilight"
     private val statusCache = BridgeStatusCache()
 
     private fun dir(ctx: Context): File =

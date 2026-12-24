@@ -3,11 +3,12 @@
 <resources>
 
     <!-- Top bar -->
+    <!-- "HiLight Studio logo" -->
+    <string name="app_logo_description">HiLight Studio のロゴ</string>
     <!-- "%1$d LEDs · %2$s" -->
     <string name="main_connected_pill">LED %1$d 個 · %2$s</string>
     <!-- "not connected" -->
     <string name="main_not_connected">未接続</string>
-    <string name="main_logo_description">HiLight Studio のロゴ</string>
 
     <!-- Spoken descriptions of the device illustration. Read aloud rather than seen, so they are full
          sentences and can be longer than a label would be. -->

@@ -1,5 +1,6 @@
 local.properties
 .gradle/
+.kotlin/
 build/
 *.iml
 .idea/
@@ -14,10 +15,13 @@ helper/build/
 *.keystore
 key.properties
 scripts/signing.local.env
+fastlane/report.xml
+.release-scratch/
 
 # Local agent tooling is not part of the Android project.
 .agents/
 skills-lock.json
+.wrangler/
 
 # Retain local logo explorations without publishing them.
 docs/media/hilight-studio-logo-v*.png

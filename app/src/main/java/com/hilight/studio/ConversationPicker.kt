@@ -314,6 +314,7 @@ fun ConversationPickerDialog(
 
     var contactFailed by remember { mutableStateOf(false) }
     var unusable by remember { mutableStateOf(false) }
+    val requestNotificationAccess = rememberNotificationAccessRequest()
 
     /*
      * Learn mode is a wait on the notification listener, so it can only ever finish while HiLight
@@ -358,7 +359,7 @@ fun ConversationPickerDialog(
             wasCapture = false
             // Without access the wait could never end, and the button used to do nothing at all
             // (NIT-11). Take the user to the one setting that makes it work instead.
-            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            requestNotificationAccess()
         }
     }
 
@@ -480,11 +481,7 @@ fun ConversationPickerDialog(
                                     )
                                 } else if (!notifAccess) {
                                     NoAccessBlock(
-                                        onOpenSettings = {
-                                            ctx.startActivity(
-                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                            )
-                                        },
+                                        onOpenSettings = requestNotificationAccess,
                                         // An armed wait is left armed on purpose. It costs nothing
                                         // while access is missing, and granting access makes it work
                                         // straight away rather than asking for another tap — so the

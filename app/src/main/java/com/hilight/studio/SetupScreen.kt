@@ -101,7 +101,7 @@ import com.hilight.core.StopRequest
  * the body needs no quotes except the empty delimiter, which is the only difference between the
  * POSIX and Windows Command Prompt versions. scripts/start-helper.sh carries the POSIX one.
  */
-internal fun adbPhoneReset(emptyDelimiter: String): String {
+internal fun adbPhoneReset(emptyDelimiter: String, appId: String = BuildConfig.APPLICATION_ID): String {
     val read = "IFS= read -r -d $emptyDelimiter"
     val appProcess = "app_process|app_process32|app_process64"
     return "live=1; i=0; while [ ${'$'}i -lt 65 ] && [ ${'$'}live = 1 ]; do live=0; " +
@@ -116,7 +116,7 @@ internal fun adbPhoneReset(emptyDelimiter: String): String {
         "case ${'$'}{a##*/}:${'$'}b:${'$'}c in " +
         "app_process:/:com.hilight.core.AdbHelper|app_process32:/:com.hilight.core.AdbHelper|" +
         "app_process64:/:com.hilight.core.AdbHelper) ;; " +
-        "*) case ${'$'}a in com.hilight.studio:hilight) ;; *) continue;; esac;; esac; " +
+        "*) case ${'$'}a in $appId:hilight) ;; *) continue;; esac;; esac; " +
         // Ask it to clean up the LEDs and exit (ART runs no cleanup on SIGTERM). TERM is the
         // fallback when the request can't be made or after 4.5 s. A pid that exits between the
         // scan and kill is not a failure.
@@ -144,6 +144,9 @@ private const val DHANANJAY_TECH_URL = "https://twitter.com/Dhananjay_Tech"
 val ADB_RESET =
     "adb shell '$ADB_PHONE_RESET'"
 
+private const val PRIVACY_POLICY_URL =
+    "https://github.com/DhananjayBhosale/hilight-studio/blob/main/PRIVACY.md"
+
 /**
  * Starts the renderer out of the installed APK.
  *
@@ -160,22 +163,25 @@ val ADB_RESET =
 val ADB_COMMAND =
     "adb shell '$ADB_PHONE_RESET; " +
         "instance=adb-${'$'}(cat /proc/sys/kernel/random/uuid); " +
-        "CLASSPATH=${'$'}(pm path com.hilight.studio | head -1 | cut -d: -f2) " +
+        "CLASSPATH=${'$'}(pm path ${BuildConfig.APPLICATION_ID} | head -1 | cut -d: -f2) " +
         "nohup app_process / com.hilight.core.AdbHelper --owner adb " +
-        "--instance \"${'$'}instance\" --exclusive > /data/local/tmp/hilight.log 2>&1 &'"
+        "--instance \"${'$'}instance\" --exclusive --dir ${Bridge.DEVICE_DIR} " +
+        "> /data/local/tmp/hilight.log 2>&1 &'"
 
 /** The same pair for Windows Command Prompt, which does not understand single quotes. */
 val ADB_COMMAND_CMD =
     "adb shell \"$ADB_PHONE_RESET_CMD; " +
         "instance=adb-${'$'}(cat /proc/sys/kernel/random/uuid); " +
-        "CLASSPATH=${'$'}(pm path com.hilight.studio | head -1 | cut -d: -f2) " +
+        "CLASSPATH=${'$'}(pm path ${BuildConfig.APPLICATION_ID} | head -1 | cut -d: -f2) " +
         "nohup app_process / com.hilight.core.AdbHelper --owner adb " +
-        "--instance ${'$'}instance --exclusive > /data/local/tmp/hilight.log 2>&1 &\""
+        "--instance ${'$'}instance --exclusive --dir ${Bridge.DEVICE_DIR} " +
+        "> /data/local/tmp/hilight.log 2>&1 &\""
 
 @Composable
 fun SetupScreen(store: Store) {
     val ctx = LocalContext.current
     val resources = LocalResources.current
+    val supportPrompt = rememberSupportPromptState()
     val status by store.status.collectAsStateWithLifecycle()
     val masterEnabled by store.enabled.collectAsStateWithLifecycle()
     val manualCleanupPending by store.manualLedCleanupPending.collectAsStateWithLifecycle()
@@ -229,6 +235,7 @@ fun SetupScreen(store: Store) {
     val signalSettings by store.deviceSignals.settings.collectAsStateWithLifecycle()
 
     val askForNotifications = rememberNotificationRequest()
+    val requestNotificationAccess = rememberNotificationAccessRequest()
     val warnAboutTest: (String?) -> Unit = { warning ->
         selfTestWarning = warning
         if (warning != null) Toast.makeText(ctx.applicationContext, warning, Toast.LENGTH_LONG).show()
@@ -291,6 +298,8 @@ fun SetupScreen(store: Store) {
             }
         }
     }
+
+    supportPrompt.Content()
 
     val rootPresent = rootState in setOf(
         RootBackend.State.AVAILABLE,
@@ -408,7 +417,7 @@ fun SetupScreen(store: Store) {
             )
             Caption(stringResource(R.string.setup_notif_body))
             FilledTonalButton(
-                onClick = { openNotificationAccess(ctx) },
+                onClick = requestNotificationAccess,
             ) { ButtonLabel(stringResource(R.string.setup_open_notif_access), maxLines = 2) }
             Caption(stringResource(R.string.setup_inspector_body))
             TextButton(onClick = { inspecting = true }) {
@@ -626,7 +635,7 @@ fun SetupScreen(store: Store) {
             if (signalsNeedAccess) LivePill(stringResource(R.string.setup_state_needed), ok = false)
         },
     ) {
-        DeviceSignalsSection(store, signalsNeedAccess, onOpenAccess = { openNotificationAccess(ctx) })
+        DeviceSignalsSection(store, signalsNeedAccess, onOpenAccess = requestNotificationAccess)
     }
 
     SettingsCategory(
@@ -756,7 +765,15 @@ fun SetupScreen(store: Store) {
             }
         }
 
-        PixelCard {
+        if (PLAY_EDITION) PixelCard {
+            SectionTitle(stringResource(R.string.setup_privacy_policy_title))
+            Caption(stringResource(R.string.setup_privacy_policy_body))
+            TextButton(onClick = { openExternalUrl(ctx, PRIVACY_POLICY_URL) }) {
+                ButtonLabel(stringResource(R.string.setup_privacy_policy_open))
+            }
+        }
+
+        if (BuildConfig.UPDATE_CHECK) PixelCard {
             SectionTitle(
                 stringResource(R.string.setup_updates_title),
                 trailing = {
@@ -808,6 +825,8 @@ fun SetupScreen(store: Store) {
                 }
             }
         }
+
+        DistributionUpdateCard()
 
         PixelCard {
             SectionTitle(stringResource(R.string.setup_priority_title))
@@ -1168,10 +1187,6 @@ private fun pickTime(ctx: Context, currentMinutes: Int, onPicked: (Int) -> Unit)
         currentMinutes % 60,
         DateFormat.is24HourFormat(ctx),
     ).show()
-}
-
-private fun openNotificationAccess(ctx: Context) {
-    ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 }
 
 private fun openAppNotificationSettings(ctx: Context) {

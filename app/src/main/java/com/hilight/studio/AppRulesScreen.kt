@@ -666,9 +666,10 @@ private fun RuleBlockWarning(block: RuleBlock?, onTurnOn: () -> Unit) {
         null -> Unit
         RuleBlock.HILIGHT_OFF -> warn(R.string.rules_blocked_off, R.string.style_turn_on, onTurnOn)
         RuleBlock.NOTIFICATION_ACCESS ->
-            warn(R.string.rules_blocked_notification, R.string.chat_open_notification_access) {
-                ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            }
+            warn(
+                R.string.rules_blocked_notification, R.string.chat_open_notification_access,
+                rememberNotificationAccessRequest(),
+            )
         RuleBlock.USAGE_ACCESS -> warn(R.string.rules_blocked_usage, R.string.setup_open_usage_access) {
             ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }

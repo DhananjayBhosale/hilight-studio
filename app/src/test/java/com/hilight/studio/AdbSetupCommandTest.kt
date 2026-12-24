@@ -26,6 +26,8 @@ class AdbSetupCommandTest {
             assertTrue(command.indexOf(finalSurvivorGuard) < command.indexOf("nohup app_process"))
             assertTrue(command.contains("--instance"))
             assertTrue(command.contains("--exclusive"))
+            assertTrue(command.contains("pm path ${BuildConfig.APPLICATION_ID}"))
+            assertTrue(command.contains("--dir ${Bridge.DEVICE_DIR}"))
         }
     }
 
@@ -45,7 +47,8 @@ class AdbSetupCommandTest {
     fun `start script uses the same reset as the setup command`() {
         val script = File("../scripts/start-helper.sh").readText()
         val line = script.lineSequence().single { it.startsWith("PHONE_RESET='") }
-        assertEquals("PHONE_RESET='$ADB_PHONE_RESET'", line)
+        // The script starts the GitHub edition only.
+        assertEquals("PHONE_RESET='${adbPhoneReset("\"\"", "com.hilight.studio")}'", line)
     }
 
     @Test
@@ -54,11 +57,11 @@ class AdbSetupCommandTest {
             val (code, signals) = runReset(delimiter, mapOf(
                 100 to listOf("app_process", "/", "com.hilight.core.AdbHelper", "--owner", "adb"),
                 101 to listOf("/system/bin/app_process64", "/", "com.hilight.core.AdbHelper"),
-                102 to listOf("com.hilight.studio:hilight"),
+                102 to listOf("${BuildConfig.APPLICATION_ID}:hilight"),
                 200 to listOf("app_process", "/", "com.example.Other", "com.hilight.core.AdbHelper"),
-                201 to listOf("com.example.app", "com.hilight.studio:hilight"),
+                201 to listOf("com.example.app", "${BuildConfig.APPLICATION_ID}:hilight"),
                 202 to listOf("app_process", "/x", "com.hilight.core.AdbHelper"),
-                203 to listOf("com.hilight.studio"),
+                203 to listOf(BuildConfig.APPLICATION_ID),
             ))
             assertEquals(0, code)
             assertEquals(listOf("-TERM 100", "-TERM 101", "-TERM 102"), signals.lines().filter(String::isNotEmpty).sorted())
