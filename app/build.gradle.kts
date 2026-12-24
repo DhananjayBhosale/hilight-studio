@@ -99,7 +99,7 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.08.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
@@ -115,11 +115,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json methods are framework stubs in local JVM tests; this supplies the real
     // implementation for preference/state round-trip tests and is not packaged in the APK.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
 
     // Test-only, never packaged: Robolectric runs the real Compose UI on the JVM. ui-test-manifest only
     // adds the empty test activity to debug builds.
-    testImplementation(platform("androidx.compose:compose-bom:2026.08.00"))
+    testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("org.robolectric:robolectric:4.18.1")
     // Espresso 3.5 (what compose ui-test pulls in) reflects on InputManager.getInstance(), gone in API 37.
