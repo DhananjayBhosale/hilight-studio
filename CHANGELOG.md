@@ -2,7 +2,7 @@
 
 All notable changes to HiLight Studio are documented here.
 
-## 1.0.20-rc.1 — not released yet
+## 1.0.20-rc.1 — 2026-12-25 on Google Play open testing; GitHub edition not released yet
 
 Added
 - The notification inspector shows what HiLight decided for each notification, for example "App rule matched. No light: Do Not Disturb." A notification that no rule matched has an "Add app rule" button.
@@ -15,6 +15,7 @@ Changed
 - The notification inspector leaves out ongoing notifications such as music, timers and calls. They never light, and they pushed the real ones off the list.
 - Play edition only: the first open after this update shows a small card with what is new, on a close-up of the camera bar. A tap outside the card closes it. The card opens dark, the camera bar slides in and its lights come on one by one; the light then plays each line in turn, and a tap on a line plays it again. The support choices are below. A monthly supporter sees a thank-you instead. A lifetime supporter gets a pop-up of their own: "Thank you for supporting HiLight Studio" with their light ring, its heart beating with the light.
 - Play edition only: a lifetime supporter gets a ring of light around the heart in the support card.
+- Play edition only: the app is now called HiLight Studio, like the GitHub edition. The privacy text says what internet access is for: Google Play uses it for app updates and support payments.
 - Clearer Live, Apps, Style and Setup screens in English and Japanese. Unsaved edits survive rotation, and controls fit at large text sizes.
 - An "alert only once" update lights a text rule the first time it matches.
 - "Learn the next message" ends after five minutes.
