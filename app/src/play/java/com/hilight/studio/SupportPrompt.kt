@@ -8,36 +8,29 @@ import java.util.WeakHashMap
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.PI
-import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -95,27 +88,13 @@ private const val KEY_SEEN_PATTERNS = "seen_patterns"
 private const val KEY_LAST_SEEN_VERSION = "last_seen_version"
 /** How long the after-update offer waits for Play's ownership answer before using saved state. */
 private const val OWNERSHIP_WAIT_MS = 4_000L
-private const val HERO_LEDS = 8
 private const val SHORT_SCREEN_DP = 520
-private const val LED_WAVE_MS = 3_200
-private val LED_HERO_BACKGROUND = Color(0xFF16171A)
+private val CARD_WIDTH = 320.dp
+private val PRICE_PADDING = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 
 /** The version the "what's new" list below was written for; any other version doesn't show it. */
 private const val NEWS_VERSION = 22
 private val hasNews = BuildConfig.VERSION_CODE == NEWS_VERSION
-
-private enum class NewsBadge(val label: Int) {
-    NEW(R.string.whats_new_badge_new),
-    MOTION(R.string.whats_new_badge_motion),
-    BETTER(R.string.whats_new_badge_better),
-}
-
-private val news = listOf(
-    NewsBadge.NEW to R.string.whats_new_low_battery,
-    NewsBadge.NEW to R.string.whats_new_inspector,
-    NewsBadge.MOTION to R.string.whats_new_motion,
-    NewsBadge.BETTER to R.string.whats_new_quality,
-)
 
 private enum class PromptReason { STYLES, UPDATE }
 
@@ -222,8 +201,8 @@ internal class SupportPromptState(
     }
 
     /**
-     * Offers the supporter choice once on the first open after an update, never on a fresh install
-     * and never to a supporter. Shares the once-per-version limit with the style prompt.
+     * Shows the news once on the first open after an update, never on a fresh install. Only someone who
+     * does not support the app yet gets the supporter choice. Shares the once-per-version limit with the style prompt.
      */
     suspend fun offerAfterUpdateIfDue() {
         val lastSeen = prefs.getInt(KEY_LAST_SEEN_VERSION, 0)
@@ -568,7 +547,9 @@ internal class SupportPromptState(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
+                    if (lifetimeOwned) {
+                        LightRing(48.dp, turning = false, animate = remember { ValueAnimator.areAnimatorsEnabled() })
+                    } else Box(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(CircleShape)
@@ -582,7 +563,9 @@ internal class SupportPromptState(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.supporter_card_title),
+                        text = stringResource(
+                            if (lifetimeOwned) R.string.supporter_lifetime_name else R.string.supporter_card_title
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
@@ -620,56 +603,74 @@ internal class SupportPromptState(
         if (showChoice) SupportDialog()
     }
 
-    /** The once-per-version supporter choice: eight glowing LEDs over a short thank-you. */
+    /**
+     * The back of the phone, lit: what is new, played by the light, then the supporter choice. A
+     * lifetime supporter gets a thank-you of their own instead.
+     */
     @Composable
     private fun SupportDialog() {
-        val purchasesEnabled = purchaseStatus != PurchaseStatus.PURCHASING
+        val thanks = lifetimeOwned && promptReason == PromptReason.UPDATE
         val showNews = hasNews && promptReason == PromptReason.UPDATE
+        val animate = remember { ValueAnimator.areAnimatorsEnabled() }
+        val player = rememberNewsPlayer(
+            when {
+                thanks -> listOf(HEARTBEAT)
+                showNews -> news
+                else -> emptyList()
+            },
+            animate,
+        )
+        val frame = rememberNewsFrame(player, animate)
+        val opening = rememberOpening(animate)
         Dialog(
             onDismissRequest = ::continueFree,
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
-                    .widthIn(max = 400.dp)
-                    .fillMaxWidth(),
-            ) {
-                // Landscape is shorter than the dialog: everything scrolls, and the hero shrinks.
-                val short = LocalConfiguration.current.screenHeightDp < SHORT_SCREEN_DP
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    LedHero(height = if (short) 72.dp else 130.dp)
-                    Column(
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            stringResource(
-                                when {
-                                    showNews -> R.string.whats_new_title
-                                    promptReason == PromptReason.UPDATE -> R.string.supporter_prompt_update_title
-                                    else -> R.string.supporter_prompt_title
-                                }
-                            ),
-                            style = MaterialTheme.typography.headlineSmall,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (showNews) NewsList()
-                        if (supporterOwned) {
+            val screen = LocalConfiguration.current
+            MaterialTheme(LightsColors, MaterialTheme.shapes, MaterialTheme.typography) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    // Sizes, not padding: the dialog counts padding as its own, and a tap beside the
+                    // card must close it.
+                    modifier = Modifier
+                        .width(minOf(CARD_WIDTH, screen.screenWidthDp.dp - 40.dp))
+                        .heightIn(max = screen.screenHeightDp.dp - 48.dp)
+                        .graphicsLayer {
+                            val part = opening.part(Opening.CARD, 420)
+                            alpha = part
+                            scaleX = 0.9f + 0.1f * part
+                            scaleY = scaleX
+                        },
+                ) {
+                    // Landscape is shorter than the dialog: everything scrolls, and the bar moves up.
+                    val barTop = if (screen.screenHeightDp < SHORT_SCREEN_DP) (-36).dp else 20.dp
+                    Box(Modifier.verticalScroll(rememberScrollState())) {
+                        LightStage(frame, barTop, opening, Modifier.fillMaxWidth().height(barTop + 260.dp))
+                        Column(
+                            Modifier.padding(start = 12.dp, end = 12.dp, top = barTop + STAGE_BAR + 16.dp, bottom = 12.dp),
+                        ) {
+                            if (thanks) {
+                                LifetimeThanks(player, opening, animate, onClose = ::continueFree)
+                                return@Column
+                            }
                             Text(
-                                stringResource(R.string.supporter_badge_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
+                                stringResource(
+                                    when {
+                                        showNews -> R.string.whats_new_title
+                                        promptReason == PromptReason.UPDATE -> R.string.supporter_prompt_update_title
+                                        else -> R.string.supporter_prompt_title
+                                    }
+                                ),
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.rise(opening, Opening.TITLE).padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
                             )
-                            Button(
-                                onClick = ::continueFree,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.common_close)) }
-                        } else SupportChoices(purchasesEnabled)
+                            if (showNews) NewsLines(player, frame, opening, animate)
+                            Spacer(Modifier.height(8.dp))
+                            Column(Modifier.rise(opening, Opening.CHOICES)) {
+                                if (supporterOwned) SupporterThanks(animate, player.rests) else SupportChoices(animate, player.rests)
+                            }
+                        }
                     }
                 }
             }
@@ -677,49 +678,56 @@ internal class SupportPromptState(
     }
 
     @Composable
-    private fun SupportChoices(purchasesEnabled: Boolean) {
-        Text(
-            stringResource(R.string.supporter_prompt_line),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        Button(
-            onClick = ::launchLifetimePurchase,
-            enabled = purchasesEnabled,
-            // Black on a light dialog, white on a dark one.
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.onSurface,
-                contentColor = MaterialTheme.colorScheme.surface,
-            ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text(
-                lifetimePrice?.let { stringResource(R.string.supporter_popup_lifetime, it) }
-                    ?: stringResource(R.string.supporter_lifetime)
-            )
+    private fun SupporterThanks(animate: Boolean, rests: Int) {
+        SupportPanel {
+            SupportRow(R.string.supporter_badge_body, lifetime = lifetimeOwned, animate = animate, beats = rests)
         }
-        OutlinedButton(
-            onClick = ::launchMonthlyPurchase,
-            enabled = purchasesEnabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text(
-                monthlyPrice?.let { stringResource(R.string.supporter_popup_monthly, it) }
-                    ?: stringResource(R.string.supporter_monthly)
-            )
+        TextButton(onClick = ::continueFree, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.common_close))
+        }
+    }
+
+    @Composable
+    private fun SupportChoices(animate: Boolean, rests: Int) {
+        val enabled = purchaseStatus != PurchaseStatus.PURCHASING
+        SupportPanel {
+            SupportRow(R.string.supporter_lifetime_name, lifetime = true, animate = animate, beats = rests) {
+                Button(
+                    onClick = ::launchLifetimePurchase,
+                    enabled = enabled,
+                    contentPadding = PRICE_PADDING,
+                    modifier = Modifier.sweep(rests, animate, PALE_RAINBOW),
+                ) {
+                    Text(lifetimePrice ?: stringResource(R.string.supporter_action))
+                }
+            }
+            SupportRow(R.string.supporter_monthly_name, lifetime = false, animate = animate) {
+                Button(
+                    onClick = ::launchMonthlyPurchase,
+                    enabled = enabled,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White,
+                    ),
+                    contentPadding = PRICE_PADDING,
+                ) { Text(monthlyPrice ?: stringResource(R.string.supporter_action)) }
+            }
         }
         TextButton(onClick = ::continueFree, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.supporter_maybe_later))
         }
-        PurchaseStatusText(purchaseStatus, ::retryProducts, acknowledgementFailed)
-        Text(
-            stringResource(R.string.supporter_prompt_fine),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PurchaseStatusText(purchaseStatus, ::retryProducts, acknowledgementFailed)
+            Text(
+                stringResource(R.string.supporter_prompt_fine),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
     }
 
     @Composable
@@ -753,91 +761,46 @@ internal class SupportPromptState(
     }
 }
 
-/** What this version brings, each line led by a badge that names the kind of change. */
 @Composable
-private fun NewsList() {
+private fun SupportPanel(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        news.forEach { (badge, text) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val (container, content) = when (badge) {
-                    NewsBadge.NEW -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
-                    NewsBadge.MOTION ->
-                        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                    NewsBadge.BETTER ->
-                        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                }
-                Surface(shape = CircleShape, color = container, contentColor = content) {
-                    Text(
-                        stringResource(badge.label),
-                        style = MaterialTheme.typography.labelMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-                Text(
-                    stringResource(text),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Eight LEDs in a row, like the camera bar: a rainbow travels across them and each glow breathes
- * with it. With animations removed in Accessibility settings, a still rainbow.
- */
-@Composable
-private fun LedHero(height: Dp) {
-    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
-    val phase = if (animate) {
-        val transition = rememberInfiniteTransition(label = "ledWave")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(LED_WAVE_MS, easing = LinearEasing)),
-            label = "ledPhase",
-        ).value
-    } else 0f
-    Canvas(
         Modifier
             .fillMaxWidth()
-            .height(height)
-            .background(LED_HERO_BACKGROUND)
+            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        content = content,
+    )
+}
+
+/** What a supporter gets on the left, its name, and the price as the button. */
+@Composable
+private fun SupportRow(
+    text: Int,
+    lifetime: Boolean,
+    animate: Boolean,
+    beats: Int = 0,
+    action: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val dot = 16.dp.toPx()
-        val gap = 9.dp.toPx()
-        val glow = 26.dp.toPx()
-        val width = HERO_LEDS * dot + (HERO_LEDS - 1) * gap
-        val left = (size.width - width) / 2f + dot / 2f
-        val y = size.height / 2f
-        for (i in 0 until HERO_LEDS) {
-            val position = i.toFloat() / HERO_LEDS
-            val hue = ((position - phase) * 360f).mod(360f)
-            val color = Color.hsv(hue, 0.85f, 1f)
-            // Brightness crest moves with the colours; still mode keeps every LED fully lit.
-            val level = if (animate) {
-                0.55f + 0.45f * (0.5f + 0.5f * sin(2f * PI.toFloat() * (position - phase)))
-            } else 1f
-            val center = Offset(left + i * (dot + gap), y)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = 0.55f * level), Color.Transparent),
-                    center = center,
-                    radius = glow,
-                ),
-                radius = glow,
-                center = center,
-            )
-            drawCircle(color = lerp(Color.White, color, 0.35f + 0.65f * level), radius = dot / 2f, center = center)
+        if (lifetime) LightRing(36.dp, turning = true, animate = animate, beats = beats) else {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.FavoriteBorder, contentDescription = null)
+            }
         }
+        // Large text needs the whole row for the name, so the price goes under it.
+        val stacked = largeFont()
+        Column(
+            Modifier.weight(1f).padding(vertical = if (stacked) 10.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(stringResource(text), style = MaterialTheme.typography.titleSmall)
+            if (stacked) action()
+        }
+        if (!stacked) action()
     }
 }
 

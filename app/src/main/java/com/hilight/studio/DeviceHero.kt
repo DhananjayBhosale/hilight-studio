@@ -204,7 +204,7 @@ private fun DrawScope.drawBody(left: Float, top: Float, w: Float, h: Float, corn
 }
 
 /** Pro and Pro XL: full-width pill, three lenses, HiLight at the right-hand end. */
-private fun DrawScope.drawVisorBar(
+internal fun DrawScope.drawVisorBar(
     frame: IntArray,
     left: Float,
     top: Float,
@@ -250,7 +250,7 @@ private fun DrawScope.drawVisorBar(
 }
 
 /** Pro Fold: compact camera block in the top-left corner, HiLight inside it. */
-private fun DrawScope.drawFoldCameraBlock(
+internal fun DrawScope.drawFoldCameraBlock(
     frame: IntArray,
     left: Float,
     top: Float,

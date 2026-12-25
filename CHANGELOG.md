@@ -13,7 +13,8 @@ Added
 
 Changed
 - The notification inspector leaves out ongoing notifications such as music, timers and calls. They never light, and they pushed the real ones off the list.
-- Play edition only: the first open after this update shows what is new, with the support choices below it. Supporters see the news without the support buttons.
+- Play edition only: the first open after this update shows a small card with what is new, on a close-up of the camera bar. A tap outside the card closes it. The card opens dark, the camera bar slides in and its lights come on one by one; the light then plays each line in turn, and a tap on a line plays it again. The support choices are below. A monthly supporter sees a thank-you instead. A lifetime supporter gets a pop-up of their own: "Thank you for supporting HiLight Studio" with their light ring, its heart beating with the light.
+- Play edition only: a lifetime supporter gets a ring of light around the heart in the support card.
 - Clearer Live, Apps, Style and Setup screens in English and Japanese. Unsaved edits survive rotation, and controls fit at large text sizes.
 - An "alert only once" update lights a text rule the first time it matches.
 - "Learn the next message" ends after five minutes.
