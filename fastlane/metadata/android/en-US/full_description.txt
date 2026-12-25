@@ -1,9 +1,17 @@
-Highlight Studio is a controller for the eight-LED HiLight array on the Pixel 11 Pro, Pixel 11 Pro XL, and Pixel 11 Pro Fold running Android 17.
+HiLight Studio controls the eight-LED HiLight array on the back of the Pixel 11 Pro, Pixel 11 Pro XL, and Pixel 11 Pro Fold running Android 17.
 
-Create solid colours and animated patterns, save presets, and let the array respond to notifications, foreground apps, selected contacts, microphone activity, or camera activity. Quiet hours, Do Not Disturb, Battery Saver, low-battery controls, and enforced runtime limits help prevent unwanted or excessive output.
+What you can do:
+• Create solid colours, gradients and animated patterns, and save them as presets.
+• Give each app, chat or keyword its own colour and pattern.
+• Light the LEDs while a chosen app is open, or while the microphone or camera is in use.
+• Get three red blinks when the battery falls to 15%.
+• See why a notification lit the LEDs or did not.
+• Keep the lights off with quiet hours, Do Not Disturb, Battery Saver and time limits.
 
-The app uses access explicitly supplied by you through Shizuku, an ADB-started helper, or an existing root manager. It does not root your device. Privileged access must be restored after a reboot.
+Every feature is free, with no ads. Support payments are optional.
 
-The Google Play build has no advertising, analytics, account system, telemetry, or internet permission. Rules, remembered chat names, and settings remain on the device. Notification contents, audio, and video are never recorded or uploaded.
+Setup: the app needs access that you give it through Shizuku, an ADB-started helper, or an existing root manager. It does not root your phone. You must restore this access after each restart.
+
+Privacy: no advertising, analytics, account or telemetry. Internet access is used only by Google Play, for app updates and support payments. Rules, remembered chat names and settings stay on the phone. Notification contents, audio and video are never recorded or uploaded.
 
 This is experimental software for specific hardware. It is not affiliated with or endorsed by Google. Review the setup instructions and safety notes before use.

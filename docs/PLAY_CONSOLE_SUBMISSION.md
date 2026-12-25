@@ -18,7 +18,8 @@ network behavior changes.
 
 ## App access and reviewer instructions
 
-There is no login, subscription, region lock, or account. Full function requires:
+There is no login, region lock, or account. The optional support purchases unlock no feature. Full
+function requires:
 
 1. A Pixel 11 Pro, Pixel 11 Pro XL, or Pixel 11 Pro Fold running Android 17.
 2. One user-controlled privileged transport: Shizuku permission, an ADB-started helper, or existing
@@ -28,7 +29,7 @@ There is no login, subscription, region lock, or account. Full function requires
 
 Reviewer note:
 
-> Highlight Studio controls the supported phone's eight-LED HiLight array. It does not root the device
+> HiLight Studio controls the supported phone's eight-LED HiLight array. It does not root the device
 > or bypass a consent screen. The reviewer explicitly supplies access through Shizuku, ADB, or an
 > existing root manager. Without a supported device, the UI, presets, safety controls, disclosures,
 > and rule configuration remain reviewable, but physical LED output cannot be demonstrated.
@@ -37,7 +38,8 @@ Reviewer note:
 
 - Does the app collect or share any required Play data type? **No.** Information is processed only on
   the device and is not transmitted to the developer or another organization.
-- Is all user data encrypted in transit? **Not applicable; the Play build makes no network requests.**
+- Is all user data encrypted in transit? **Not applicable; the app sends no user data.
+  Only Google Play uses the network, for app updates and support payments.**
 - Can users request deletion? **No account or remote data exists.** Local data can be deleted in-app,
   through Android Clear storage, or by uninstalling.
 
@@ -50,7 +52,7 @@ Declared type: `specialUse`
 
 Function description:
 
-> When the user enables a "while this app is open" rule or a face-down condition, Highlight Studio runs
+> When the user enables a "while this app is open" rule or a face-down condition, HiLight Studio runs
 > a visible foreground service that watches the selected foreground-app state or phone orientation.
 > It updates only user-created local LED rules. The persistent Android notification identifies the
 > active feature and lets the user return to the app and stop it.

@@ -1,15 +1,16 @@
-# Highlight Studio privacy policy
+# HiLight Studio privacy policy
 
-Effective 3 September 2026  
+Effective 25 December 2026  
 Package: `com.highlight.studio`
 Publisher: Dhananjay Bhosale  
-Privacy contact: [Highlight Studio issue tracker](https://github.com/DhananjayBhosale/hilight-studio/issues)
+Privacy contact: [HiLight Studio issue tracker](https://github.com/DhananjayBhosale/hilight-studio/issues)
 
 ## Summary
 
-Highlight Studio controls the eight-LED HiLight array on supported Pixel 11 Pro devices. The Google
-Play build has no advertising, analytics, account system, telemetry, crash reporting, or internet
-permission. It does not collect or share user data with the publisher or another organization.
+HiLight Studio controls the eight-LED HiLight array on supported Pixel 11 Pro devices. The Google
+Play build has no advertising, analytics, account system, telemetry, or crash reporting. Internet
+access is used only by Google Play, for app updates and support payments. The app does not collect or
+share user data with the publisher or another organization.
 
 The app processes the information described below only on the user's device to provide features the
 user explicitly enables.
@@ -44,17 +45,18 @@ storage or uninstalling the app.
 
 ## Information leaving the device
 
-The Google Play build has no internet permission and sends no app data to the publisher. The app can
-open Android's share sheet only after the user taps a Copy or Send action. The user chooses the
-destination and can review the diagnostic or setup text before sending it.
+Internet access is used only by Google Play, for app updates and support payments. The app sends no
+app data to the publisher. The app can open Android's share sheet only after the user taps a Copy or
+Send action. The user chooses the destination and can review the diagnostic or setup text before
+sending it.
 
 Shizuku, a root manager, and the Android Debug Bridge are optional user-controlled ways to provide
-the privileged access required by the LED renderer. Highlight Studio does not install them, root the
+the privileged access required by the LED renderer. HiLight Studio does not install them, root the
 device, collect their data, or grant itself access without the user's explicit action.
 
 ## Children
 
-Highlight Studio is a technical hardware utility intended for adults. It is not directed to children,
+HiLight Studio is a technical hardware utility intended for adults. It is not directed to children,
 does not contain child-focused content, and does not knowingly collect personal information from
 children or anyone else.
 

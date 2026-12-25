@@ -1,4 +1,4 @@
-# Highlight Studio Web Design
+# HiLight Studio Web Design
 
 ## Direction
 

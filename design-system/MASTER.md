@@ -1,7 +1,7 @@
-# Highlight Studio design system
+# HiLight Studio design system
 
-Highlight Studio is the Google Play distribution name. The GitHub flavor retains the HiLight Studio name;
-both distributions share the same codebase and visual system while using separate package identities.
+Both editions, Google Play and GitHub, are called HiLight Studio. They share the same codebase and visual
+system while using separate package identities.
 
 ## Direction
 

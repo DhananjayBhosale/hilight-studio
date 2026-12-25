@@ -10,7 +10,7 @@ Pixel 11 Pro, Pixel 11 Pro XL, and Pixel 11 Pro Fold owners evaluating an experi
 
 ## Product Purpose
 
-Present Highlight Studio clearly, host the canonical privacy policy required by Google Play, provide practical support, and guide testers from the shared Google Group to the Play testing track.
+Present HiLight Studio clearly, host the canonical privacy policy required by Google Play, provide practical support, and guide testers from the shared Google Group to the Play testing track.
 
 ## Brand Personality
 

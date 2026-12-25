@@ -1,13 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Play Store branding is intentionally independent from the GitHub distribution name. -->
-    <string name="app_name" translatable="false">Highlight Studio</string>
-    <string name="app_brand_short" translatable="false">Highlight</string>
-    <string name="app_logo_description">Highlight Studio logo</string>
-    <string name="live_status_system">Highlight Studio is off</string>
-    <string name="live_hint_take_over">Your Pixel controls the lights. Turn on the switch to use Highlight Studio.</string>
-    <string name="live_toggle">Use Highlight Studio</string>
-    <string name="setup_test_needs_rule">Add a rule for Highlight Studio or Any app first.</string>
     <string name="setup_play_updates_title">Google Play updates</string>
     <string name="setup_play_updates_body">Check Google Play and install an available update without leaving the app.</string>
     <string name="setup_play_updates_check">Check for updates</string>
@@ -21,7 +13,7 @@
     <string name="supporter_card_title">Support the App</string>
     <string name="supporter_card_body">Every feature is free, with no ads.</string>
     <string name="supporter_badge_body">Thank you for supporting HiLight Studio.</string>
-    <string name="supporter_prompt_title">Support Highlight Studio</string>
+    <string name="supporter_prompt_title">Support HiLight Studio</string>
     <string name="supporter_prompt_update_title">Thanks for updating</string>
     <string name="supporter_lifetime_name">Lifetime supporter</string>
     <string name="supporter_monthly_name">Monthly supporter</string>
