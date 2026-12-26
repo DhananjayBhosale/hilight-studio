@@ -2,13 +2,13 @@
 
 # HiLight Studio for Pixel 11
 
-Control the eight-LED HiLight array on Pixel 11 Pro devices.
+Turn the eight HiLight LEDs on the back of the Pixel 11 Pro into a notification light for any app. No root needed.
 
 [![Android checks](https://github.com/DhananjayBhosale/hilight-studio/actions/workflows/android.yml/badge.svg)](https://github.com/DhananjayBhosale/hilight-studio/actions/workflows/android.yml)
 [![Latest release](https://img.shields.io/github/v/release/DhananjayBhosale/hilight-studio?include_prereleases&label=release)](https://github.com/DhananjayBhosale/hilight-studio/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2f81f7.svg)](LICENSE)
 
-<h2><strong>Open testing is now available on Google Play. <a href="https://play.google.com/store/apps/details?id=com.highlight.studio">Download HiLight Studio from the Play Store</a> — no Google Group is required.</strong></h2>
+<h2><strong>HiLight Studio is free on Google Play. <a href="https://play.google.com/store/apps/details?id=com.highlight.studio">Get it from the Play Store</a>.</strong></h2>
 
 > [!IMPORTANT]
 > HiLight Studio is experimental and supports only the Pixel 11 Pro, Pixel 11 Pro XL, and Pixel 11 Pro Fold on Android 17 (API 37). It is not affiliated with or endorsed by Google.
@@ -51,10 +51,13 @@ Control the eight-LED HiLight array on Pixel 11 Pro devices.
 
 ## Install
 
-### Google Play open test
+### Google Play
 
-1. [Open HiLight Studio on Google Play](https://play.google.com/store/apps/details?id=com.highlight.studio) with the Google account used on your supported Pixel.
-2. Join the open test and install the app. No Google Group or email signup is required.
+[Install HiLight Studio from Google Play](https://play.google.com/store/apps/details?id=com.highlight.studio). It also needs [Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api), ADB or root.
+
+- [Set it up step by step](https://dhananjaytech.app/articles/set-up-hilight-studio-pixel-11-pro/)
+- [Fix a light that stays off](https://dhananjaytech.app/articles/pixel-11-pro-hilight-not-working/)
+- [How the LEDs work](https://dhananjaytech.app/articles/how-pixel-11-pro-hilight-leds-work/)
 
 The Play edition installs separately from the experimental GitHub build and starts with its own settings.
 

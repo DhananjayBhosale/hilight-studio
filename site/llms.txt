@@ -1,0 +1,46 @@
+# HiLight Studio
+
+> A free, open source app that turns the eight LEDs on the back of the Pixel 11 Pro, Pro XL and Pro Fold into a notification light for any app. No root, no ads, no account. It runs on Android 17 and needs Shizuku, ADB or root. Made by Dhananjay Bhosale. Not affiliated with Google.
+
+HiLight is Google's name for the eight colour LEDs around the camera flash of the Pixel 11 Pro, Pixel 11 Pro XL and Pixel 11 Pro Fold. The regular Pixel 11 does not have them. Google's own software uses them for calls and messages from favourite contacts and for Gemini. HiLight Studio adds:
+
+- a colour and pattern for notifications from any app, or for one person or chat
+- signals for charging, low battery, incoming calls, and microphone or camera use
+- solid colours, animated patterns and saved styles
+- quiet hours, Do Not Disturb, Battery Saver and face-down conditions, and limits on how long the LEDs stay on
+
+## Get it
+
+- [Google Play](https://play.google.com/store/apps/details?id=com.highlight.studio): free
+- [Source code on GitHub](https://github.com/DhananjayBhosale/hilight-studio): MIT licence
+
+## Questions
+
+- Which phones does it work on? The Pixel 11 Pro, Pixel 11 Pro XL and Pixel 11 Pro Fold on Android 17. The regular Pixel 11 has no HiLight LEDs.
+- Does it need root? No. It works through Shizuku or ADB. Root is optional.
+- Is it free? Yes. Every feature is free, and there are no ads. You can support the work inside the app if you want to.
+- What happens after a restart? You start Shizuku again, unless your phone is rooted. Your rules and styles stay saved.
+- Can it affect my banking app? Shizuku uses wireless debugging, and some banking apps refuse to open while that setting is on. Try yours before you set up a lot of rules.
+
+## Guides
+
+- [Set up HiLight Studio](https://dhananjaytech.app/articles/set-up-hilight-studio-pixel-11-pro/): Two apps from Google Play, a Wi-Fi network and about 15 minutes.
+- [HiLight not working?](https://dhananjaytech.app/articles/pixel-11-pro-hilight-not-working/): Fixes for Google’s built-in light and for HiLight Studio.
+- [What HiLight can do](https://dhananjaytech.com/pixel-11-pro-hilight-what-it-does/): Google’s version and HiLight Studio, side by side.
+- [How the LEDs work](https://dhananjaytech.app/articles/how-pixel-11-pro-hilight-leds-work/): The hardware, the Android 17 lights API and the locked permission.
+- [New Pixel 11? Start here](https://dhananjaytech.com/new-pixel-11-things-to-do-first/): Nine things to do first, on the Pro and on the regular Pixel 11.
+
+## Press
+
+- [Android Authority](https://www.androidauthority.com/google-pixel-11-pro-hilight-studio-3700860/)
+- [9to5Google](https://9to5google.com/2026/08/20/google-pixel-11-pro-hilight-third-party-control-feature/)
+- [TechRadar](https://www.techradar.com/phones/google-pixel-phones/the-pixel-11-pros-hilight-led-is-bafflingly-limited-out-of-the-box-but-a-new-app-removes-its-shackles)
+- [Droid Life](https://www.droid-life.com/2026/08/20/pixel-11-gets-hilight-app-that-does-what-google-couldnt/)
+- [Android Central](https://www.androidcentral.com/phones/google-pixel/pixel-11-hilight-feature-too-limited-free-app)
+- [Digital Trends](https://www.digitaltrends.com/phones/the-hilight-studio-app-reveals-what-google-hides-about-the-pixel-11-pros-rgb-module-but-its-not-for-everyone/)
+- [BGR](https://www.bgr.com/2322977/pixel-11-essential-apps-2026/)
+
+## Help
+
+- [Support](https://hilightstudio.dhananjaytech.app/support/)
+- [Privacy policy](https://hilightstudio.dhananjaytech.app/privacy/)
