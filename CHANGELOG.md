@@ -2,7 +2,7 @@
 
 All notable changes to HiLight Studio are documented here.
 
-## 1.0.20-rc.1 — 2026-12-25 on Google Play; GitHub edition not released yet
+## 1.0.20-rc.1 — 2026-12-25 on Google Play, 2026-12-26 on GitHub
 
 Added
 - The notification inspector shows what HiLight decided for each notification, for example "App rule matched. No light: Do Not Disturb." A notification that no rule matched has an "Add app rule" button.
