@@ -17,6 +17,14 @@
     <title>HiLight Studio: notification light app for Pixel 11 Pro</title>
     <link rel="icon" href="/assets/icon.png">
     <link rel="stylesheet" href="/assets/site.css">
+    <style>
+      .compare { margin-top: 2rem; overflow-x: auto; }
+      .compare table { width: 100%; border-collapse: collapse; }
+      .compare th, .compare td { padding: .9rem 1rem .9rem 0; border-bottom: 1px solid var(--line, rgb(255 255 255 / .16)); text-align: left; vertical-align: top; }
+      .compare tbody th { font-weight: 500; }
+      .compare tbody td { color: var(--muted, inherit); }
+      @media (max-width: 520px) { .compare { font-size: .9rem; } .compare th, .compare td { padding-right: .6rem; } }
+    </style>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -86,6 +94,23 @@
             <figure><img src="/assets/screens/apps.png" alt="Apps screen with foreground and notification lighting rules"><figcaption>App rules</figcaption></figure>
             <figure><img src="/assets/screens/setup.png" alt="Setup screen showing privileged access and safety controls"><figcaption>Setup and safety</figcaption></figure>
           </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="shell">
+          <h2>HiLight Studio or Google’s HiLight?</h2>
+          <div class="compare"><table><thead><tr><th scope="col">You want a light for</th><th scope="col">Google’s HiLight</th><th scope="col">With HiLight Studio</th></tr></thead><tbody>
+<tr><th scope="row">Calls from favourites</th><td>Yes</td><td>Yes, and other calls too</td></tr>
+<tr><th scope="row">Google Messages and WhatsApp messages</th><td>Favourites only</td><td>Anyone, or one chat</td></tr>
+<tr><th scope="row">Gmail, Slack, Telegram, Instagram and others</th><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">Gemini listening or answering</th><td>Yes</td><td>Leaves this to Google</td></tr>
+<tr><th scope="row">Low battery or charging</th><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">Microphone or camera in use</th><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">Phone lying face up</th><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">Animated patterns you choose</th><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">Works after a restart</th><td>Yes</td><td>After you start Shizuku again</td></tr>
+</tbody></table></div>
         </div>
       </section>
 
